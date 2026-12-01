@@ -543,7 +543,7 @@ services:
     <<: *hardening
     logging: *default-logging
     user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
-    image: ghcr.io/zitadel/zitadel-login:v4.20.2@sha256:09c1a6ea523818401f0740cca0991fc09166e5c2f15c6999f2806d2b5f4845eb
+    image: ghcr.io/zitadel/zitadel-login:v4.21.0@sha256:1a549d603810df9086c54b95c30f2d1a9e38f7e85a8dc30aa650f18eb5dcf24c
     # The login UI reads its cookie secret only from the environment: the entrypoint exports it from the secret file.
     entrypoint:
       - sh
