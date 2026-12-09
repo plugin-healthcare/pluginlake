@@ -36,7 +36,7 @@ Add the following to the [tailnet policy](https://tailscale.com/kb/1337/policy-s
 
 Invite colleagues as members on the Users page; they install the Tailscale client and log in.
 Members can only reach the Services on port 443, and only the maintainer can SSH into the VM.
-On the VM, join the tailnet with `sudo tailscale up --advertise-tags=tag:pluginlake-demo --ssh` from the serial console (`scw instance server console <server id> zone=fr-par-1`), logging in as `demo-admin` with the console password.
+On the VM, join the tailnet with `sudo tailscale up --advertise-tags=tag:pluginlake-demo --ssh` from the serial console (`scw instance server console <server id> zone=<zone>`), logging in as `demo-admin` with the console password.
 
 ## Run it
 

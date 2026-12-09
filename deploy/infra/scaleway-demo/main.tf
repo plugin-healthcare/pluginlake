@@ -10,8 +10,8 @@ terraform {
   # The bucket is passed at init time from TOFU_STATE_BUCKET in .env.
   backend "s3" {
     key                         = "scaleway-demo/terraform.tfstate"
-    region                      = "fr-par"
-    endpoints                   = { s3 = "https://s3.fr-par.scw.cloud" }
+    region                      = local.region
+    endpoints                   = { s3 = "https://s3.${local.region}.scw.cloud" }
     use_lockfile                = true
     skip_credentials_validation = true
     skip_region_validation      = true
@@ -39,8 +39,22 @@ terraform {
 }
 
 provider "scaleway" {
-  zone   = "fr-par-1"
-  region = "fr-par"
+  zone   = var.zone
+  region = local.region
+}
+
+variable "zone" {
+  description = "Scaleway zone of the VM, e.g. fr-par-1. The state bucket must be in the region of this zone."
+  type        = string
+  default     = "fr-par-1"
+  validation {
+    condition     = can(regex("^[a-z]{2}-[a-z]{3}-[0-9]+$", var.zone))
+    error_message = "Use a Scaleway zone such as fr-par-1 or nl-ams-1."
+  }
+}
+
+locals {
+  region = regex("^([a-z]{2}-[a-z]{3})-[0-9]+$", var.zone)[0]
 }
 
 variable "ssh_public_key" {

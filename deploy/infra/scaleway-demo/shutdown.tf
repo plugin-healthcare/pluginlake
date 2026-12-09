@@ -35,14 +35,14 @@ resource "scaleway_job_definition" "shutdown" {
   local_storage_capacity = 1024
   image_uri              = "docker.io/scaleway/cli@sha256:62199b326f46121227892521856207c3b9c40e19a84830bf4f2b15f90ca8c4e8"
   timeout                = "3m"
-  args                   = ["instance", "server", "stop", split("/", scaleway_instance_server.demo.id)[1], "zone=fr-par-1"]
+  args                   = ["instance", "server", "stop", split("/", scaleway_instance_server.demo.id)[1], "zone=${var.zone}"]
 
   env = {
     SCW_ACCESS_KEY              = scaleway_iam_api_key.shutdown.access_key
     SCW_DEFAULT_ORGANIZATION_ID = scaleway_iam_application.shutdown.organization_id
     SCW_DEFAULT_PROJECT_ID      = scaleway_instance_server.demo.project_id
-    SCW_DEFAULT_REGION          = "fr-par"
-    SCW_DEFAULT_ZONE            = "fr-par-1"
+    SCW_DEFAULT_REGION          = local.region
+    SCW_DEFAULT_ZONE            = var.zone
   }
 
   secret_reference {

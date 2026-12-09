@@ -245,14 +245,15 @@ demo-vm-power action="status":
     #!/usr/bin/env bash
     set -euo pipefail
     {{ _demo_env }}
-    id="$(scw instance server list name="${DEMO_VM_NAME:-pluginlake-demo}" zone=fr-par-1 -o json | jq -r '.[0].id')"
+    zone="${DEMO_ZONE:-fr-par-1}"
+    id="$(scw instance server list name="${DEMO_VM_NAME:-pluginlake-demo}" zone="$zone" -o json | jq -r '.[0].id')"
     case "{{ action }}" in
-        start) scw instance server start "$id" zone=fr-par-1 --wait > /dev/null ;;
-        stop) scw instance server stop "$id" zone=fr-par-1 --wait > /dev/null ;;
+        start) scw instance server start "$id" zone="$zone" --wait > /dev/null ;;
+        stop) scw instance server stop "$id" zone="$zone" --wait > /dev/null ;;
         status) ;;
         *) echo "action must be start, stop or status" >&2; exit 1 ;;
     esac
-    scw instance server get "$id" zone=fr-par-1 -o json | jq -r '"\(.name): \(.state)"'
+    scw instance server get "$id" zone="$zone" -o json | jq -r '"\(.name): \(.state)"'
 
 # Copy the demo images and Postgres (dhi.io needs a login) to the VM over SSH, for use with DEMO_PULL=0
 demo-images-copy:
