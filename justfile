@@ -208,33 +208,31 @@ demo-tofu *args:
         tofu "$@"
     fi
 
-demo_registry := env("DEMO_REGISTRY", "ghcr.io/plugin-healthcare")
-demo_ehds_dir := env("DEMO_EHDS_DIR", justfile_directory() / ".." / "pluginlake-ehds-demo")
-demo_wheels_dir := env("DEMO_WHEELS_DIR", justfile_directory() / ".agents" / "runbook" / "demo" / "wheels")
-
-# Build the demo images for linux/amd64 and tag them `demo` and with the commit; `just demo-images push` also pushes them
+# Build the demo images for linux/amd64 and tag them `demo` and with the commit; `just demo-images push` also pushes them. Reads deploy/demo/.env when present
 demo-images mode="load":
     #!/usr/bin/env bash
     set -euo pipefail
     [[ "{{ mode }}" == load || "{{ mode }}" == push ]] || { echo "mode must be load or push" >&2; exit 1; }
+    if [[ -f deploy/demo/.env ]]; then set -a; source deploy/demo/.env; set +a; fi
+    reg="${DEMO_REGISTRY:-ghcr.io/plugin-healthcare}" ehds_dir="${DEMO_EHDS_DIR:-../pluginlake-ehds-demo}" wheels_dir="${DEMO_WHEELS_DIR:-.cache/demo-wheels}"
     sha="$(git rev-parse --short HEAD)$([[ -z "$(git status --porcelain -- src pyproject.toml uv.lock deploy/docker deploy/demo)" ]] || echo -dirty)"
-    ehds_sha="$(git -C "{{ demo_ehds_dir }}" rev-parse --short HEAD)"
-    mkdir -p .agents/logs "{{ demo_wheels_dir }}"; log=".agents/logs/demo-images-$(date +%Y%m%dT%H%M%S).log"
+    ehds_sha="$(git -C "$ehds_dir" rev-parse --short HEAD)"
+    mkdir -p .agents/logs "$wheels_dir"; log=".agents/logs/demo-images-$(date +%Y%m%dT%H%M%S).log"
     echo "pluginlake ${sha}, ehds-demo ${ehds_sha}, log ${log}"
     build() {
         local name="$1"; shift
         echo "== ${name}" | tee -a "$log"
         docker buildx build --platform linux/amd64 --"{{ mode }}" \
             --label org.opencontainers.image.source=https://github.com/plugin-healthcare/pluginlake \
-            -t "{{ demo_registry }}/${name}:demo" -t "{{ demo_registry }}/${name}:${sha}" "$@" . >>"$log" 2>&1 \
+            -t "${reg}/${name}:demo" -t "${reg}/${name}:${sha}" "$@" . >>"$log" 2>&1 \
             || { echo "build of ${name} failed, see ${log}" >&2; tail -20 "$log" >&2; exit 1; }
     }
     build pluginlake -f deploy/docker/pluginlake.Dockerfile
     build pluginlake-dagster-webserver -f deploy/docker/dagster-webserver.Dockerfile
     build pluginlake-ui -f deploy/docker/ui.Dockerfile
-    build pluginlake-ehds-demo -f deploy/demo/ehds-demo.Dockerfile --build-context ehds="{{ demo_ehds_dir }}" \
-        --build-context wheels="{{ demo_wheels_dir }}" --label "org.pluginlake.ehds-demo.revision=${ehds_sha}"
-    echo "done: {{ demo_registry }}/*:demo and :${sha}"
+    build pluginlake-ehds-demo -f deploy/demo/ehds-demo.Dockerfile --build-context ehds="$ehds_dir" \
+        --build-context wheels="$wheels_dir" --label "org.pluginlake.ehds-demo.revision=${ehds_sha}"
+    echo "done: ${reg}/*:demo and :${sha}"
 
 # --- Demo VM operations from a workstation (reads deploy/demo/.env, reaches the VM over Tailscale) ---
 
@@ -246,7 +244,11 @@ demo-vm-power action="status":
     set -euo pipefail
     {{ _demo_env }}
     zone="${DEMO_ZONE:-fr-par-1}"
-    id="$(scw instance server list name="${DEMO_VM_NAME:-pluginlake-demo}" zone="$zone" -o json | jq -r '.[0].id')"
+    name="${DEMO_VM_NAME:-pluginlake-demo}"
+    # The name filter of scw matches partially, so select the exact name and require a single server.
+    ids="$(scw instance server list name="$name" zone="$zone" -o json | jq -r --arg n "$name" '.[] | select(.name == $n) | .id')"
+    [[ -n "$ids" && "$(wc -l <<< "$ids")" -eq 1 ]] || { echo "expected 1 server named $name in $zone, found: ${ids:-none}" >&2; exit 1; }
+    id="$ids"
     case "{{ action }}" in
         start) scw instance server start "$id" zone="$zone" --wait > /dev/null ;;
         stop) scw instance server stop "$id" zone="$zone" --wait > /dev/null ;;

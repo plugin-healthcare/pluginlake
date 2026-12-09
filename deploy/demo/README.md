@@ -10,7 +10,7 @@ Each subdomain the station serves (`auth`, `api`, `console`, `dagster`, `lineage
 Tailscale gives every Service a trusted certificate and forwards HTTPS to Traefik on the VM's loopback interface, keeping the original Host header.
 Traefik serves a certificate from a CA that exists only on the VM, which oauth2-proxy trusts for its internal call to the identity provider.
 The images come from `ghcr.io/plugin-healthcare`, so the VM does not build anything.
-The session cookie is valid for the whole tailnet domain, so a signed-in browser also sends it to other HTTPS hosts in the tailnet; that is acceptable only for a tailnet whose members are all trusted.
+The session cookie is valid for the whole tailnet domain, so a signed-in browser also sends it to other HTTPS hosts in the tailnet; use a tailnet dedicated to the demo, without other HTTPS services, so the cookie cannot reach a host outside the demo.
 
 ## Set up the tailnet once
 

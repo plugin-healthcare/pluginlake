@@ -48,13 +48,13 @@ variable "zone" {
   type        = string
   default     = "fr-par-1"
   validation {
-    condition     = can(regex("^[a-z]{2}-[a-z]{3}-[0-9]+$", var.zone))
-    error_message = "Use a Scaleway zone such as fr-par-1 or nl-ams-1."
+    condition     = can(regex("^(fr-par|nl-ams|pl-waw)-[0-9]+$", var.zone))
+    error_message = "Use a zone in fr-par, nl-ams or pl-waw, the regions where Serverless Jobs runs the nightly stop, such as fr-par-1."
   }
 }
 
 locals {
-  region = regex("^([a-z]{2}-[a-z]{3})-[0-9]+$", var.zone)[0]
+  region = regex("^([a-z]+-[a-z]+)-[0-9]+$", var.zone)[0]
 }
 
 variable "ssh_public_key" {

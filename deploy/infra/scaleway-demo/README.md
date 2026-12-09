@@ -1,15 +1,23 @@
 # Private Scaleway demo VM
 
-This OpenTofu root creates one Paris DEV1-L with a 50 GB boot disk and a public IPv4 address for outbound connections only.
+This OpenTofu root creates a DEV1-L with a 50 GB boot disk and a public IPv4 address for outbound connections only.
 The stateful security group has no inbound allow rules, so SSH, HTTP and HTTPS are reachable only over Tailscale.
 A serverless job stops the VM every evening at 18:00 (Europe/Amsterdam) with an API key that may only stop servers.
+Scaleway cannot limit that key to 1 server, so it can stop every server in the project; create the demo in its own Scaleway project and select it in your `scw` profile.
+The VM runs in `fr-par-1` unless `TF_VAR_zone` sets another zone in `fr-par`, `nl-ams` or `pl-waw`, the regions where Serverless Jobs is available.
 Running the station on the VM is described in [the demo guide](../../demo/README.md).
 
 ## State
 
 The state lives in a private, versioned Scaleway Object Storage bucket and is encrypted by OpenTofu with a passphrase.
 Without the passphrase the state cannot be read, so keep it in the team password manager.
-Copy `.env.example` to `.env` in this folder and fill it in; `.env` is gitignored.
+Create the bucket once in the region of the zone, with versioning so earlier states can be restored:
+
+```bash
+scw object bucket create <bucket name> region=fr-par enable-versioning=true
+```
+
+Copy `.env.example` to `.env` in this folder and fill it in with the bucket name; `.env` is gitignored.
 `just demo-tofu` loads `.env`, takes the Object Storage credentials from your `scw` CLI profile and runs `tofu` here.
 
 ```bash
