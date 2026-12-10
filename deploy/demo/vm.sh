@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the pluginlake demo on a tailnet-only VM. Called from a workstation through `just demo-vm <command>`.
+# Runs the pluginlake demo on a tailnet-only VM through `just demo-vm <command>`, or locally through `just demo-local <command>`.
 #
 #   bootstrap  add the user to the docker group and make it the Tailscale operator (once, asks for the sudo password)
 #   certs      create the VM-only CA and the wildcard certificate Traefik serves behind Tailscale
@@ -8,13 +8,14 @@
 #   data       download the Synthea test data that the ehds-demo sensors ingest
 #   down | ps | logs [service]
 #
-# Environment: DEMO_DOMAIN (the tailnet domain, e.g. example.ts.net), DEMO_REGISTRY and DEMO_TAG (optional),
-# DEMO_PULL=0 to use images copied with `just demo-images-copy` instead of pulling them.
+# Environment: DEMO_DOMAIN (the tailnet domain, e.g. example.ts.net, or a domain below .localhost for a local run),
+# DEMO_REGISTRY and DEMO_TAG (optional), DEMO_PULL=0 to use images that are already present instead of pulling them,
+# and PLUGINLAKE_HOME (optional, defaults to .pluginlake in the checkout).
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 SERVICES=(auth api console dagster lineage prometheus)
-HOME_DIR="$PWD/.pluginlake"
+HOME_DIR="${PLUGINLAKE_HOME:-$PWD/.pluginlake}"
 # The CA signing key stays outside HOME_DIR, which the setup container mounts read-write.
 CA_PRIVATE="${XDG_DATA_HOME:-$HOME/.local/share}/pluginlake-demo/ca"
 LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/pluginlake-demo"
@@ -31,6 +32,8 @@ compose() {
         -f deploy/compose/docker-compose.yaml -f deploy/demo/docker-compose.demo.yaml "$@"
 }
 domain() { echo "${DEMO_DOMAIN:?set DEMO_DOMAIN to the tailnet domain, e.g. example.ts.net}"; }
+# A domain below .localhost uses the mkcert certificate of `just demo-local` instead of the VM-only CA.
+is_local() { [[ "$(domain)" == localhost || "$(domain)" == *.localhost ]]; }
 
 bootstrap() {
     id -nG | grep -qw docker || { sudo usermod -aG docker "$USER"; echo "Added $USER to the docker group: log in again."; }
@@ -80,7 +83,7 @@ serve() {
 up() {
     local d; d="$(domain)"
     local image="$DEMO_REGISTRY/pluginlake-ehds-demo:$DEMO_TAG"
-    certs
+    is_local || certs
     # Rendered outside the checkout, where pluginlake.toml is a tracked file.
     sed "s/@DOMAIN@/$d/g" deploy/demo/pluginlake.toml.template > "$HOME_DIR/pluginlake.toml"
     [[ "$DEMO_PULL" == 0 ]] || docker pull --quiet "$image" > /dev/null
@@ -95,7 +98,7 @@ up() {
         echo "compose up failed (exit $rc); see \`just demo-vm logs <service>\`." >&2
         exit "$rc"
     fi
-    echo "Open https://console.$d from a tailnet device."
+    if is_local; then echo "Open https://console.$d."; else echo "Open https://console.$d from a tailnet device."; fi
 }
 
 case "${1:-}" in

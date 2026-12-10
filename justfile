@@ -105,25 +105,31 @@ setup *args='':
     domain="$(docker run --rm --user "$(id -u):$(id -g)" --network none --cap-drop ALL --read-only \
         -v "{{ justfile_directory() }}/pluginlake.toml:/pluginlake.toml:ro" "$image" \
         python -c 'import tomllib; print(tomllib.load(open("/pluginlake.toml", "rb")).get("node", {}).get("domain") or "")')"
-    # The same lock as `pluginlake setup`, so concurrent runs do not mix the files of two certificates.
-    command -v flock > /dev/null || { echo "flock (util-linux) is required for just setup" >&2; exit 1; }
-    exec 9>> "{{ home }}/.setup.lock"
-    flock 9
-    if [[ "$domain" == "localhost" || "$domain" == *.localhost ]]; then
-        command -v mkcert > /dev/null || { echo "mkcert is required for a .localhost domain: https://github.com/FiloSottile/mkcert" >&2; exit 1; }
-        mkdir -p "{{ home }}/tls" "{{ home }}/ca"
-        chmod 700 "{{ home }}/tls"
-        if [[ ! -f "{{ home }}/tls/cert.pem" || ! -f "{{ home }}/tls/key.pem" || ! -f "{{ home }}/ca/ca.pem" || "$(cat "{{ home }}/tls/cert.domain" 2>/dev/null)" != "$domain" ]]; then
-            mkcert -install
-            mkcert -cert-file "{{ home }}/tls/cert.pem" -key-file "{{ home }}/tls/key.pem" "$domain" "*.$domain"
-            cp "$(mkcert -CAROOT)/rootCA.pem" "{{ home }}/ca/ca.pem"
-            echo "$domain" > "{{ home }}/tls/cert.domain"
-        fi
-    fi
-    exec 9>&-
+    just _local-cert "$domain"
     docker run --rm --user "$(id -u):$(id -g)" --network none --cap-drop ALL --read-only \
         -v "{{ home }}:/pluginlake-home" -v "{{ justfile_directory() }}/pluginlake.toml:/pluginlake.toml:ro" \
         "$image" pluginlake setup --config /pluginlake.toml --home /pluginlake-home --host-home "{{ home }}" {{ args }}
+
+# Create the mkcert certificate for a domain below .localhost; other domains are skipped
+_local-cert domain:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [[ "{{ domain }}" == "localhost" || "{{ domain }}" == *.localhost ]] || exit 0
+    command -v mkcert > /dev/null || { echo "mkcert is required for a .localhost domain: https://github.com/FiloSottile/mkcert" >&2; exit 1; }
+    # The same lock as `pluginlake setup`, so concurrent runs do not mix the files of two certificates.
+    command -v flock > /dev/null || { echo "flock (util-linux) is required for just setup" >&2; exit 1; }
+    mkdir -p "{{ home }}"
+    chmod 700 "{{ home }}"
+    exec 9>> "{{ home }}/.setup.lock"
+    flock 9
+    mkdir -p "{{ home }}/tls" "{{ home }}/ca"
+    chmod 700 "{{ home }}/tls"
+    if [[ ! -f "{{ home }}/tls/cert.pem" || ! -f "{{ home }}/tls/key.pem" || ! -f "{{ home }}/ca/ca.pem" || "$(cat "{{ home }}/tls/cert.domain" 2>/dev/null)" != "{{ domain }}" ]]; then
+        mkcert -install
+        mkcert -cert-file "{{ home }}/tls/cert.pem" -key-file "{{ home }}/tls/key.pem" "{{ domain }}" "*.{{ domain }}"
+        cp "$(mkcert -CAROOT)/rootCA.pem" "{{ home }}/ca/ca.pem"
+        echo "{{ domain }}" > "{{ home }}/tls/cert.domain"
+    fi
 
 # Start the production stack
 up *args='':
@@ -290,3 +296,13 @@ demo-vm *args:
         git checkout --quiet --detach FETCH_HEAD
         echo \"pluginlake $(printf %q "$ref") at \$(git rev-parse --short HEAD)\"
         DEMO_DOMAIN=$(printf %q "${DEMO_DOMAIN:?set DEMO_DOMAIN}") DEMO_REGISTRY=$(printf %q "${DEMO_REGISTRY:-ghcr.io/plugin-healthcare}") DEMO_TAG=$(printf %q "${DEMO_TAG:-demo}") DEMO_PULL=$(printf %q "${DEMO_PULL:-1}") DEMO_FHIR_PATIENTS=$(printf %q "${DEMO_FHIR_PATIENTS:-1000}") deploy/demo/vm.sh $(printf '%q ' "$@")"
+
+# Run the demo on this machine at pluginlake.localhost with the images from `just demo-images`: `just demo-local up|data|down|ps|logs`
+[positional-arguments]
+demo-local *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "${1:-}" in up|data|down|ps|logs) ;; *) echo "usage: just demo-local up|data|down|ps|logs [service]" >&2; exit 1 ;; esac
+    if [[ -f deploy/demo/.env ]]; then set -a; source deploy/demo/.env; set +a; fi
+    [[ "$1" != up ]] || just _local-cert pluginlake.localhost
+    PLUGINLAKE_HOME="{{ home }}" DEMO_DOMAIN=pluginlake.localhost DEMO_PULL=0 deploy/demo/vm.sh "$@"

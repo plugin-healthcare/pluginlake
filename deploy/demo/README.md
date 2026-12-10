@@ -61,6 +61,20 @@ The first administrator signs in as `admin@zitadel.auth.<tailnet domain>` with t
 Afterwards, `just demo-vm ps`, `just demo-vm logs <service>` and `just demo-vm down` help, and `just demo-vm-power stop` stops the VM.
 The VM also stops every evening, and after `just demo-vm-power start` the whole stack and the Tailscale Services come back by themselves.
 
+## Run it locally
+
+`just demo-local` runs the same stack on your own machine at `pluginlake.localhost`, with the mkcert certificate that `just setup` also uses.
+It needs no tailnet and no VM, and it uses the images from `just demo-images`, so nothing is pulled from the registry.
+
+```bash
+just demo-images
+just demo-local up
+just demo-local data     # once: loads the Synthea test data
+```
+
+Open `https://console.pluginlake.localhost` and sign in as `admin@zitadel.auth.pluginlake.localhost` with the password in `.pluginlake/secrets/zitadel_admin_password`.
+The local demo uses the same `.pluginlake` folder and Compose project as `just up`, so stop one with `just demo-local down` or `just down` before starting the other.
+
 ## Images
 
 `just demo-images` builds the images for `linux/amd64` and tags them `demo` and with the commit; `just demo-images push` also pushes them.
