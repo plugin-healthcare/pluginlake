@@ -72,6 +72,7 @@ lint = [
     "ty>=0.0.15",
 ]
 test = [
+    { include-group = "dashboard" },
     "pytest>=9.0.3",
     "pytest-cov>=6.0.0",
 ]
@@ -231,6 +232,7 @@ exclude = [
 
 [tool.ty.environment]
 python-version = "3.13"
+extra-paths = ["src/pluginlake-ui/datastation"]  # Streamlit adds the entry point's directory at runtime.
 
 [tool.ty.rules]
 unused-ignore-comment = "warn"

@@ -1,4 +1,4 @@
-"""The protected applications published on a node and their edge contracts."""
+"""Protected applications and their edge contracts. Dashboard images bundle this module without core."""
 
 from typing import Final
 
@@ -13,10 +13,19 @@ class Application(BaseModel, frozen=True):
     role: str
     browser: bool
     receives_cookies: bool = False
+    link_label: str | None = None
+    link_path: str = "/"
 
 
 APPLICATIONS: Final = (
-    Application(name="api", upstream="http://pluginlake:8000", role="api", browser=False),
+    Application(
+        name="api",
+        upstream="http://pluginlake:8000",
+        role="api",
+        browser=False,
+        link_label="API documentation",
+        link_path="/docs",
+    ),
     Application(
         name="console",
         upstream="http://dashboard-datastation:8501",
@@ -24,9 +33,19 @@ APPLICATIONS: Final = (
         browser=True,
         receives_cookies=True,
     ),
-    Application(name="dagster", upstream="http://dagster-webserver:3000", role="dagster", browser=True),
-    Application(name="lineage", upstream="http://marquez-web:3000", role="marquez", browser=True),
-    Application(name="prometheus", upstream="http://prometheus:9090", role="prometheus", browser=True),
+    Application(
+        name="dagster", upstream="http://dagster-webserver:3000", role="dagster", browser=True, link_label="Dagster"
+    ),
+    Application(
+        name="lineage", upstream="http://marquez-web:3000", role="marquez", browser=True, link_label="Lineage (Marquez)"
+    ),
+    Application(
+        name="prometheus",
+        upstream="http://prometheus:9090",
+        role="prometheus",
+        browser=True,
+        link_label="Metrics (Prometheus)",
+    ),
 )
 
 SESSION_COOKIE: Final = "_pluginlake_session"

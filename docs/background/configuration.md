@@ -71,7 +71,7 @@ The hierarchy is therefore by role, not one object tree:
 
 ```text
 PluginlakeSettings              root: global process fields (debug, log level)
-ComponentSettings               base for every component and project
+ComponentSettings               base for components and projects that install core
 ├── DuckLakeSettings            core/config.py
 ├── StorageSettings             core/config.py
 ├── IngestionSettings           api/config.py
@@ -102,7 +102,7 @@ That container is not a settings class and has no sources of its own.
 - The root, `ComponentSettings`, `component_config()` and shared types such as `ResolvedPath` live in `pluginlake/config.py`.
 - File and section models of `pluginlake.toml` and `secrets.toml` live in `pluginlake/deploy/config.py`.
 - Project settings live in the project package. The scaffold uses `ProjectSettings` from `pluginlake.plugins.base`; a direct `ComponentSettings` subclass also conforms.
-- The dashboards (`pluginlake-ui`) are a separate image without pluginlake installed; they keep their own `config.py` with the same rules and prefix.
+- The dashboard does not install the platform. Its `config.py` defines a frozen `BaseSettings` class with the `dashboard` prefix and the same source precedence, `.env` filtering and secret filenames as core components.
 - `pluginlake/deploy/dagster_env.py` keeps its own class, because the `dagster-webserver` image does not install pluginlake; it follows the same rules by convention and a test guards that it has no pluginlake imports.
 
 ## Loading and passing on
@@ -198,7 +198,7 @@ Classification of the values found in the review:
 
 | Value | Now | Destination |
 | --- | --- | --- |
-| Applications behind the proxy: name, upstream URL, role, browser or API, own cookies | Bootstrap and routes use `APPLICATIONS`, a tuple of frozen `Application` models in `pluginlake/deploy/applications.py` | The dashboard migration will put this registry in a small shared package so the dashboard can import it without installing pluginlake |
+| Applications behind the proxy: public name, upstream URL, required role, middleware and sidebar link | Bootstrap, routes and dashboard use `APPLICATIONS` from `pluginlake.deploy.applications` | Dashboard images copy this one module at build time; no generated environment variable or duplicate role map |
 | Identity headers, session cookie name and parts (`deploy/routes.py`) | Constants | Stay constants, next to `APPLICATIONS` |
 | File and folder names below the node folder (`deploy/setup.py`: `compose.env`, `tls/`, `traefik/routes.yaml`, `.setup.lock`) | Constants | Stay constants; they are the layout contract with the compose file. Moved to one `layout` module when the node folder layout is settled |
 | Paths inside containers (`/ca`, `/tls`, `/opt/projects`, `/bootstrap/...`) | Constants | Stay constants; they match the Compose mounts, not operator settings |
@@ -245,7 +245,7 @@ API request and response models are not configuration and are left out.
 | `GroupsHookSettings` | `deploy/config.py` | Migrated to component `groups_hook` | Listener and signature tolerance are settings; the hook reads its mounted key and project ID on each request |
 | `DagsterPostgresSettings` | `deploy/dagster_env.py` | Stays, self-contained | Exception: no pluginlake imports |
 | `ProjectSettings` | `plugins/base.py` | Migrated to `ComponentSettings` | Project-chosen prefix, matching the manifest's `config_prefix` |
-| `DashboardSettings` | `pluginlake-ui/datastation/config.py` | Stays as component `dashboard` | Prefix `PLUGINLAKE_DASHBOARD_`; `get_settings()` cached; application metadata will come from the shared registry package |
+| `DashboardSettings` | `pluginlake-ui/datastation/config.py` | Migrated to component `dashboard` | Prefix `PLUGINLAKE_DASHBOARD_`; `get_settings()` cached; sidebar uses shared registry metadata |
 | `StationConfig` | `deploy/config.py` | Stays, file model of `pluginlake.toml` | `extra="forbid"` on the file and every section |
 | `StationSettings` | `deploy/config.py` | Stays | `[station]` section model, not a settings class |
 | `NodeSettings` | `deploy/config.py` | Stays | `[node]` section model |

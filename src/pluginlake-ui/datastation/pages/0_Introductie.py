@@ -1,29 +1,28 @@
 """Introductie -- hoe werkt het pluginlake platform."""
 
-from pathlib import Path
-
 import streamlit as st
 
 from config import get_settings
 
-settings = get_settings()
 
-st.title("PLUGIN-Lake Datastation dashboard")
+def render_intro() -> None:
+    settings = get_settings()
+    st.title("PLUGIN-Lake Datastation dashboard")
 
-st.markdown(f"""
+    st.markdown(f"""
 Dit dashboard geeft inzicht in de data van het datastation **{settings.datastation_name}** (`{settings.datastation_id}`).
 Hieronder wordt kort toegelicht hoe het platform werkt en hoe het dashboard is opgebouwd.
 """)
 
-# -- Architectuuroverzicht ----------------------------------------------------
-overview_dagster = Path(settings.assets_dir) / "components-f6b7b1846953643053de87560a4a6583.png"
-asset_dagster = Path(settings.assets_dir) / "overview-1-d0d3b466c2dad7a064e9a6684aa4d8b4.png"
 
-# -- Uitleg -------------------------------------------------------------------
+def render_dagster_overview() -> None:
+    assets_dir = get_settings().assets_dir
+    overview_dagster = assets_dir / "components-f6b7b1846953643053de87560a4a6583.png"
+    asset_dagster = assets_dir / "overview-1-d0d3b466c2dad7a064e9a6684aa4d8b4.png"
 
-st.subheader("Data orchestratie met Dagster")
+    st.subheader("Data orchestratie met Dagster")
 
-st.markdown("""
+    st.markdown("""
 Pluginlake is gebouwd op [Dagster](https://dagster.io), een open-source data orchestrator.
 Het platform bestaat uit de volgende bouwstenen:
 
@@ -32,12 +31,12 @@ Het platform bestaat uit de volgende bouwstenen:
   De afhankelijkheden tussen assets vormen samen de *lineage* van het project.
 """)
 
-if not asset_dagster.exists():
-    st.info("Asset diagram not found.", icon=":material/info:")
+    if not asset_dagster.exists():
+        st.info("Asset diagram not found.", icon=":material/info:")
 
-col_text, col_img = st.columns([3, 1])
+    col_text, col_img = st.columns([3, 1])
 
-col_text.markdown("""
+    col_text.markdown("""
 - **Definitions** groeperen alle assets, schedules en checks binnen een project.
   Zij vormen de container waarbinnen alles samenkomt.
 
@@ -48,14 +47,27 @@ col_text.markdown("""
 Elke aanlevering van data via de API wordt herkend als een asset en triggert automatisch de bijbehorende verwerkingsstappen. Dit proces wordt binnen Dagster *materialisatie* genoemd en maakt het mogelijk om data pipelines volledig geautomatiseerd en datagedreven te laten werken.
 """)
 
-if asset_dagster.exists():
-    col_img.image(str(asset_dagster), caption="Definition - Asset relationship", use_container_width=True)
+    if asset_dagster.exists():
+        col_img.image(
+            str(asset_dagster),
+            caption="Definition - Asset relationship",
+            width="stretch",
+            alt="Een Dagster-definitie groepeert assets en hun afhankelijkheden.",
+        )
 
-if overview_dagster.exists():
-    st.image(str(overview_dagster), caption="Dagster overview", width=600)
-else:
-    st.info("Overview diagram not found.", icon=":material/info:")
+    if overview_dagster.exists():
+        st.image(
+            str(overview_dagster),
+            caption="Dagster overview",
+            width=600,
+            alt="De onderdelen van een Dagster-code location voor data-orchestratie.",
+        )
+    else:
+        st.info("Overview diagram not found.", icon=":material/info:")
 
+
+render_intro()
+render_dagster_overview()
 st.subheader("Dashboard overzicht")
 
 st.markdown("""

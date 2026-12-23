@@ -221,8 +221,8 @@ services:
       context: ../../
       dockerfile: deploy/docker/ui.Dockerfile
     environment:
-      DASHBOARD_API_URL: http://pluginlake:8000
-      DASHBOARD_DOMAIN: ${PLUGINLAKE_DOMAIN:?set by just setup}
+      PLUGINLAKE_DASHBOARD_API_URL: http://pluginlake:8000
+      PLUGINLAKE_DASHBOARD_DOMAIN: ${PLUGINLAKE_DOMAIN:?set by just setup}
     depends_on:
       pluginlake:
         condition: service_healthy

@@ -15,12 +15,14 @@ FROM dhi.io/python:3.13-debian13
 
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
+COPY src/pluginlake/deploy/applications.py /app/src/pluginlake/deploy/applications.py
 COPY src/pluginlake-ui/datastation/ /app/
 COPY assets/ /app/assets/
 COPY .streamlit/ /app/.streamlit/
 
 # The container runs as the host user, so HOME must be writable: Streamlit stores a machine id there and fails to send the theme without it.
 ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONPATH=/app/src \
     HOME=/tmp \
     STREAMLIT_BROWSER_GATHER_USAGE_STATS=false \
     STREAMLIT_SERVER_PORT=8501 \

@@ -34,7 +34,7 @@ Some images, such as the Dagster webserver and the dashboards, do not install pl
 - Settings are built once at process start with `load()` and passed on: FastAPI app state and dependencies, Dagster resources, function arguments.
 - `pluginlake.toml` is validated by its file model and reaches containers as environment variables; settings classes do not read it.
 - Projects use the same settings base and sources, but choose their own environment prefix and declare it in the manifest (ADR-009). The prefix is not derived from the project id.
-- The Dagster webserver launcher keeps a self-contained class, and the OpenLineage variables keep their upstream names.
+- The dashboard and the Dagster webserver launcher keep self-contained settings classes because their images do not install core. The OpenLineage variables keep their upstream names.
 
 ## Consequences
 

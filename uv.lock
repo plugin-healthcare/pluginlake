@@ -2055,15 +2055,19 @@ dashboard = [
 ]
 dev = [
     { name = "dagster-dg-cli" },
+    { name = "httpx" },
     { name = "httpx2" },
     { name = "marimo" },
     { name = "mkdocstrings", extra = ["python"] },
+    { name = "plotly" },
     { name = "pre-commit" },
+    { name = "pydantic-settings" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pyzmq" },
     { name = "ruff" },
     { name = "rumdl" },
+    { name = "streamlit" },
     { name = "tara" },
     { name = "ty" },
     { name = "zensical" },
@@ -2082,8 +2086,12 @@ nb = [
     { name = "pyzmq" },
 ]
 test = [
+    { name = "httpx" },
+    { name = "plotly" },
+    { name = "pydantic-settings" },
     { name = "pytest" },
     { name = "pytest-cov" },
+    { name = "streamlit" },
 ]
 
 [package.metadata]
@@ -2127,15 +2135,19 @@ dashboard = [
 ]
 dev = [
     { name = "dagster-dg-cli", specifier = ">=1.12.14" },
+    { name = "httpx", specifier = ">=0.28.0" },
     { name = "httpx2", specifier = ">=2.13.1" },
     { name = "marimo", specifier = ">=0.23.9" },
     { name = "mkdocstrings", extras = ["python"], specifier = ">=1.0.3" },
+    { name = "plotly", specifier = ">=6.1.0" },
     { name = "pre-commit", specifier = ">=4.5.1" },
+    { name = "pydantic-settings", specifier = ">=2.14.2" },
     { name = "pytest", specifier = ">=9.0.3" },
     { name = "pytest-cov", specifier = ">=6.0.0" },
     { name = "pyzmq", specifier = ">=27.1.0" },
     { name = "ruff", specifier = ">=0.15.20" },
     { name = "rumdl", specifier = ">=0.2.78" },
+    { name = "streamlit", specifier = ">=1.66.1" },
     { name = "tara", git = "https://github.com/plugin-healthcare/tara.git" },
     { name = "ty", specifier = ">=0.0.15" },
     { name = "zensical", specifier = ">=0.0.21" },
@@ -2154,8 +2166,12 @@ nb = [
     { name = "pyzmq", specifier = ">=27.1.0" },
 ]
 test = [
+    { name = "httpx", specifier = ">=0.28.0" },
+    { name = "plotly", specifier = ">=6.1.0" },
+    { name = "pydantic-settings", specifier = ">=2.14.2" },
     { name = "pytest", specifier = ">=9.0.3" },
     { name = "pytest-cov", specifier = ">=6.0.0" },
+    { name = "streamlit", specifier = ">=1.66.1" },
 ]
 
 [[package]]
