@@ -191,7 +191,7 @@ services:
       PLUGINLAKE_DUCKLAKE_PG_HOST: postgres
       PLUGINLAKE_DUCKLAKE_PG_PORT: "5432"
       PLUGINLAKE_DUCKLAKE_PG_DB: ducklake
-      PLUGINLAKE_INGEST_DAGSTER_WEBSERVER_URL: http://dagster-webserver:3000
+      PLUGINLAKE_DAGSTER_WEBSERVER_URL: http://dagster-webserver:3000
       PLUGINLAKE_STORAGE_BASE_DIR: .data/storage
       PLUGINLAKE_METRICS_HOST: "0.0.0.0"
     secrets:

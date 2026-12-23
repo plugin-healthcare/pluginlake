@@ -6,13 +6,16 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from pluginlake.api.config import LogSettings, ServerSettings
 from pluginlake.config import (
+    ComponentSettings,
     LogLevel,
-    ServerSettings,
-    Settings,
+    PluginlakeSettings,
+    SettingsLoadError,
     StorageLayer,
-    StorageSettings,
+    component_config,
 )
+from pluginlake.core.config import StorageSettings
 
 
 def test_defaults(settings):
@@ -22,24 +25,24 @@ def test_defaults(settings):
 
 
 def test_debug_overrides_log_level():
-    s = Settings(debug=True, log_level=LogLevel.WARNING)
+    s = PluginlakeSettings(debug=True, log_level=LogLevel.WARNING)
     assert s.effective_log_level == logging.DEBUG
 
 
 def test_verbose_overrides_log_level():
-    s = Settings(verbose=True, log_level=LogLevel.WARNING)
+    s = PluginlakeSettings(verbose=True, log_level=LogLevel.WARNING)
     assert s.effective_log_level == logging.DEBUG
 
 
 def test_effective_log_level():
-    s = Settings(log_level=LogLevel.ERROR)
+    s = PluginlakeSettings(log_level=LogLevel.ERROR)
     assert s.effective_log_level == logging.ERROR
 
 
 def test_from_env(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("PLUGINLAKE_LOG_LEVEL", "WARNING")
     monkeypatch.setenv("PLUGINLAKE_DEBUG", "true")
-    s = Settings()
+    s = PluginlakeSettings.load()
     assert s.log_level == LogLevel.WARNING
     assert s.debug is True
 
@@ -133,14 +136,14 @@ def test_server_settings_from_env(monkeypatch: pytest.MonkeyPatch):
 
 def test_all_default_configs_load():
     """All settings classes with only optional fields instantiate without error."""
-    Settings()
+    PluginlakeSettings.load()
     StorageSettings()
     ServerSettings()
 
 
 def test_invalid_log_level_gives_clear_error():
     with pytest.raises(ValidationError, match="log_level"):
-        Settings(log_level="NONEXISTENT")  # type: ignore[invalid-argument-type]
+        PluginlakeSettings(log_level="NONEXISTENT")  # type: ignore[invalid-argument-type]
 
 
 def test_invalid_storage_backend_gives_clear_error():
@@ -171,8 +174,6 @@ def test_storage_layers_writable_via_get_layer_path(tmp_path: Path):
 # LogSettings
 # ---------------------------------------------------------------------------
 
-from pluginlake.config import LogSettings  # noqa: E402
-
 
 def test_log_settings_defaults():
     s = LogSettings()
@@ -193,7 +194,7 @@ def test_log_settings_ensure_directories(tmp_path: Path):
 
 
 def test_log_settings_from_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    monkeypatch.setenv("PLUGINLAKE_LOG_BASE_DIR", str(tmp_path / "custom"))
+    monkeypatch.setenv("PLUGINLAKE_LOGS_BASE_DIR", str(tmp_path / "custom"))
     s = LogSettings()
     assert s.base_dir == tmp_path / "custom"
 
@@ -201,8 +202,6 @@ def test_log_settings_from_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
 # ---------------------------------------------------------------------------
 # ComponentSettings
 # ---------------------------------------------------------------------------
-
-from pluginlake.config import ComponentSettings, SettingsLoadError, component_config  # noqa: E402
 
 
 class _ExampleSettings(ComponentSettings):

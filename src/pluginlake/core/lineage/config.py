@@ -1,10 +1,11 @@
 """OpenLineage settings for the Dagster lineage bridge (ADR-007)."""
 
 from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from pluginlake.config import ComponentSettings, component_config
 
 
-class LineageSettings(BaseSettings):
+class LineageSettings(ComponentSettings):
     """Settings for emitting OpenLineage events.
 
     ``url`` and ``job_namespace`` use the standard OpenLineage variables
@@ -14,13 +15,8 @@ class LineageSettings(BaseSettings):
     ``http://marquez:5000`` and the namespace to the station's ``lineage_namespace``.
     """
 
-    model_config = SettingsConfigDict(
-        env_prefix="PLUGINLAKE_LINEAGE_",
-        env_file=".env",
-        env_file_encoding="utf-8",
-        extra="ignore",
-        populate_by_name=True,
-    )
+    model_config = component_config("lineage")
+    model_config["validate_by_name"] = True
 
     url: str | None = Field(
         default=None,

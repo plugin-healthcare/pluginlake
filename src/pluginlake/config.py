@@ -1,19 +1,12 @@
-"""Root settings for pluginlake.
-
-Provides Pydantic Settings-based configuration with environment variable
-support and a medallion-architecture storage layer structure:
-
-All settings can be overridden via environment variables. See each class
-for the applicable prefix.
-"""
+"""Process-wide settings and shared configuration for pluginlake components."""
 
 import logging
 import re
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Literal, Self
+from typing import Annotated, Self
 
-from pydantic import AfterValidator, Field, SecretStr, ValidationError
+from pydantic import AfterValidator, SecretStr, ValidationError
 from pydantic_settings import (
     BaseSettings,
     NestedSecretsSettingsSource,
@@ -59,7 +52,7 @@ SECRETS_DIR = Path("/run/secrets")
 
 
 def settings_config(env_prefix: str = "") -> SettingsConfigDict:
-    """Return the ``model_config`` of settings classes that are not yet a :class:`ComponentSettings`.
+    """Configure the root settings and project classes that still use free prefixes.
 
     Settings read a ``.env`` file and ignore unknown keys, so one ``.env`` can
     serve every settings class.
@@ -177,7 +170,7 @@ class ComponentSettings(BaseSettings):
 # ---------------------------------------------------------------------------
 
 
-class Settings(BaseSettings):
+class PluginlakeSettings(ComponentSettings):
     """Base settings for pluginlake.
 
     All settings can be overridden via environment variables
@@ -196,135 +189,3 @@ class Settings(BaseSettings):
         if self.debug or self.verbose:
             return logging.DEBUG
         return logging.getLevelNamesMapping()[self.log_level.value]
-
-
-# ---------------------------------------------------------------------------
-# Storage settings
-# ---------------------------------------------------------------------------
-
-
-class StorageSettings(BaseSettings):
-    """Storage layer configuration.
-
-    Defines the base data directory and the medallion-architecture
-    layer structure (raw / processed / output).
-
-    Environment variables are prefixed with ``PLUGINLAKE_STORAGE_``.
-
-    Examples:
-        >>> settings = StorageSettings(base_dir="/tmp/data")
-        >>> settings.raw_dir
-        PosixPath('/tmp/data/raw')
-        >>> settings.get_layer_path(StorageLayer.OUTPUT, "patients.parquet")
-        PosixPath('/tmp/data/output/patients.parquet')
-    """
-
-    model_config = settings_config("PLUGINLAKE_STORAGE_")
-
-    base_dir: ResolvedPath = Field(
-        default=Path(".data"),
-        validate_default=True,
-        description="Root directory for all storage layers.",
-    )
-    backend: Literal["local"] = Field(
-        default="local",
-        description="Storage backend type. Currently only 'local' is supported.",
-    )
-
-    # -- Layer directory properties ------------------------------------------
-
-    @property
-    def raw_dir(self) -> Path:
-        """Path to the raw (bronze) storage layer."""
-        return self.get_layer_path(StorageLayer.RAW)
-
-    @property
-    def processed_dir(self) -> Path:
-        """Path to the processed (silver) storage layer."""
-        return self.get_layer_path(StorageLayer.PROCESSED)
-
-    @property
-    def output_dir(self) -> Path:
-        """Path to the output (gold) storage layer."""
-        return self.get_layer_path(StorageLayer.OUTPUT)
-
-    # -- Helper methods ------------------------------------------------------
-
-    def get_layer_path(self, layer: StorageLayer, *parts: str) -> Path:
-        """Return a path within a specific storage layer.
-
-        Args:
-            layer: The storage layer to build the path in.
-            *parts: Additional path segments appended after the layer directory.
-
-        Returns:
-            Absolute path combining base_dir, layer, and any extra segments.
-        """
-        return self.base_dir.joinpath(layer.value, *parts)
-
-    def ensure_directories(self) -> None:
-        """Create the base directory and all layer subdirectories.
-
-        Raises:
-            OSError: If directory creation fails due to permissions or
-                other filesystem errors.
-        """
-        for path in self.layer_dirs.values():
-            path.mkdir(parents=True, exist_ok=True)
-
-    @property
-    def layer_dirs(self) -> dict[StorageLayer, Path]:
-        """Return a mapping of each storage layer to its directory path."""
-        return {layer: self.get_layer_path(layer) for layer in StorageLayer}
-
-
-# ---------------------------------------------------------------------------
-# Server settings
-# ---------------------------------------------------------------------------
-
-
-class ServerSettings(BaseSettings):
-    """HTTP server configuration.
-
-    Environment variables are prefixed with ``PLUGINLAKE_SERVER_``.
-    """
-
-    model_config = settings_config("PLUGINLAKE_SERVER_")
-
-    host: str = Field(default="0.0.0.0", description="Bind address for the HTTP server.")  # noqa: S104
-    port: int = Field(default=8000, description="Port for the HTTP server.")
-
-
-# ---------------------------------------------------------------------------
-# Log settings
-# ---------------------------------------------------------------------------
-
-
-class LogSettings(BaseSettings):
-    """Operational JSONL log configuration.
-
-    Environment variables are prefixed with ``PLUGINLAKE_LOG_``.
-    """
-
-    model_config = settings_config("PLUGINLAKE_LOG_")
-
-    base_dir: ResolvedPath = Field(
-        default=Path(".data/logs"),
-        validate_default=True,
-        description="Root directory for operational JSONL logs.",
-    )
-
-    @property
-    def query_log_dir(self) -> Path:
-        """Path to the query/traffic log directory."""
-        return self.base_dir / "query_log"
-
-    @property
-    def ingestion_log_dir(self) -> Path:
-        """Path to the ingestion history log directory."""
-        return self.base_dir / "ingestion_log"
-
-    def ensure_directories(self) -> None:
-        """Create both log subdirectories."""
-        self.query_log_dir.mkdir(parents=True, exist_ok=True)
-        self.ingestion_log_dir.mkdir(parents=True, exist_ok=True)

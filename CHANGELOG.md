@@ -23,6 +23,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Breaking: rename `PLUGINLAKE_LOG_BASE_DIR` to `PLUGINLAKE_LOGS_BASE_DIR` and `PLUGINLAKE_INGEST_DAGSTER_WEBSERVER_URL` to `PLUGINLAKE_DAGSTER_WEBSERVER_URL`; `PLUGINLAKE_LOG_LEVEL` and `OPENLINEAGE_*` are unchanged. In Python use `pluginlake.config.PluginlakeSettings`, import `LogSettings` and `ServerSettings` from `pluginlake.api.config`, and import `StorageSettings` from `pluginlake.core.config`. Pass settings explicitly to `StorageLayerManager` and `IngestionService`. Dagster still loads `-m pluginlake.definitions`; Python callers use `defs()` to build the definitions.
 - Breaking: the DuckLake settings use the prefix `PLUGINLAKE_DUCKLAKE_` instead of `DUCKLAKE_` (for example `PLUGINLAKE_DUCKLAKE_PG_HOST`); rename them in your `.env`. The secret file stays `ducklake_pg_password`. They follow the new `ComponentSettings` base (ADR-014), are loaded once at start-up, and name the missing variable or secret file when a value is missing.
 - Breaking: `pluginlake up --dev` and the `up-dev` recipe are removed. `just up` is the production stack for every node, and a `.localhost` domain makes it a local node. The platform development stack stays in `just dev-up` and `just dev-local`.
 - `docs/guides/getting-started.md` is now the single entry point for deploying a platform node (it replaces `quick-start.md`), and the Titanic walkthrough moved to `docs/development/titanic-tutorial.md`.

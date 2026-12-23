@@ -6,18 +6,14 @@ a Dagster job for downstream processing.
 """
 
 from dataclasses import asdict
-from functools import cache
 from http import HTTPStatus
 from typing import Annotated
 
-from fastapi import APIRouter, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 
 from pluginlake.api.config import IngestionSettings
 from pluginlake.api.services.ingestion import IngestionError, IngestionService
-from pluginlake.config import LogSettings, StorageSettings
-from pluginlake.core.dagster_client import DagsterClient
-from pluginlake.core.storage.layers import StorageLayerManager
 from pluginlake.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -76,24 +72,12 @@ class IngestionInfoResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-@cache
-def _get_ingestion_service() -> IngestionService:
-    """Build the ingestion service from settings once per process."""
-    storage_settings = StorageSettings()
-    ingest_settings = IngestionSettings()
+def _get_ingestion_service(request: Request) -> IngestionService:
+    return request.app.state.ingestion_service
 
-    storage_manager = StorageLayerManager(settings=storage_settings)
-    storage_manager.initialize()
 
-    dagster_client = DagsterClient(webserver_url=ingest_settings.dagster_webserver_url)
-
-    log_settings = LogSettings()
-    return IngestionService(
-        storage_manager=storage_manager,
-        dagster_client=dagster_client,
-        settings=ingest_settings,
-        ingestion_log_dir=log_settings.ingestion_log_dir,
-    )
+def _get_ingestion_settings(request: Request) -> IngestionSettings:
+    return request.app.state.ingestion_settings
 
 
 # ---------------------------------------------------------------------------
@@ -126,6 +110,7 @@ def _get_ingestion_service() -> IngestionService:
 async def ingest_file(
     file: UploadFile,
     dataset: Annotated[str, Form(description="Target dataset name for organising the file.")],
+    service: Annotated[IngestionService, Depends(_get_ingestion_service)],
 ) -> IngestionResponse:
     """Ingest an uploaded data file.
 
@@ -138,12 +123,11 @@ async def ingest_file(
     Args:
         file: The uploaded file (multipart form data).
         dataset: Target dataset name (form field).
+        service: Ingestion service for this application.
 
     Returns:
         IngestionResponse with file metadata and processing status.
     """
-    service = _get_ingestion_service()
-
     try:
         result = await service.ingest_file(file=file, dataset=dataset)
     except IngestionError as exc:
@@ -157,9 +141,8 @@ async def ingest_file(
     summary="Get ingestion endpoint configuration",
     description="Returns the current upload limits and allowed file types.",
 )
-def ingest_info() -> IngestionInfoResponse:
+def ingest_info(settings: Annotated[IngestionSettings, Depends(_get_ingestion_settings)]) -> IngestionInfoResponse:
     """Return ingestion configuration limits."""
-    settings = IngestionSettings()
     return IngestionInfoResponse(
         max_file_size_mb=settings.max_file_size_mb,
         allowed_extensions=settings.allowed_extensions,

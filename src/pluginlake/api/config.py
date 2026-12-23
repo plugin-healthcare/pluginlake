@@ -1,19 +1,52 @@
 """Configuration module for pluginlake API."""
 
+from pathlib import Path
+
 from pydantic import Field
-from pydantic_settings import BaseSettings
 
-from pluginlake.config import settings_config
+from pluginlake.config import ComponentSettings, ResolvedPath, component_config
 
 
-class IngestionSettings(BaseSettings):
+class ServerSettings(ComponentSettings):
+    """Bind address and port for the HTTP server."""
+
+    model_config = component_config("server")
+
+    host: str = Field(default="0.0.0.0", description="Bind address for the HTTP server.")  # noqa: S104
+    port: int = Field(default=8000, description="Port for the HTTP server.")
+
+
+class LogSettings(ComponentSettings):
+    """Directories for the operational JSONL logs."""
+
+    model_config = component_config("logs")
+
+    base_dir: ResolvedPath = Field(default=Path(".data/logs"), validate_default=True)
+
+    @property
+    def query_log_dir(self) -> Path:
+        """Path to the query/traffic log directory."""
+        return self.base_dir / "query_log"
+
+    @property
+    def ingestion_log_dir(self) -> Path:
+        """Path to the ingestion history log directory."""
+        return self.base_dir / "ingestion_log"
+
+    def ensure_directories(self) -> None:
+        """Create both log subdirectories."""
+        self.query_log_dir.mkdir(parents=True, exist_ok=True)
+        self.ingestion_log_dir.mkdir(parents=True, exist_ok=True)
+
+
+class IngestionSettings(ComponentSettings):
     """Settings for the data ingestion endpoint.
 
     Controls file upload limits and allowed file types.
     Environment variables are prefixed with ``PLUGINLAKE_INGEST_``.
     """
 
-    model_config = settings_config("PLUGINLAKE_INGEST_")
+    model_config = component_config("ingest")
 
     max_file_size_mb: int = Field(
         default=500,
@@ -27,10 +60,6 @@ class IngestionSettings(BaseSettings):
         default="ingest_raw_file_job",
         description="Default Dagster job name to trigger after ingestion.",
     )
-    dagster_webserver_url: str = Field(
-        default="http://localhost:3000",
-        description="URL of the Dagster webserver (GraphQL API).",
-    )
 
     @property
     def max_file_size_bytes(self) -> int:
@@ -38,7 +67,7 @@ class IngestionSettings(BaseSettings):
         return self.max_file_size_mb * 1024 * 1024
 
 
-class MetricsSettings(BaseSettings):
+class MetricsSettings(ComponentSettings):
     """Settings for the Prometheus ``/metrics`` endpoint.
 
     The endpoint is served on a separate port so it is never reachable through
@@ -47,7 +76,7 @@ class MetricsSettings(BaseSettings):
     Environment variables are prefixed with ``PLUGINLAKE_METRICS_``.
     """
 
-    model_config = settings_config("PLUGINLAKE_METRICS_")
+    model_config = component_config("metrics")
 
     enabled: bool = Field(default=True, description="Collect HTTP metrics and serve them on the metrics port.")
     host: str = Field(default="127.0.0.1", description="Bind address of the internal metrics server.")

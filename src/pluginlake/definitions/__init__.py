@@ -9,9 +9,4 @@ configured (ADR-007). Target a single project's code location directly if prefer
     dagster dev -m <project_package>.definitions.<code_location>
 """
 
-from dagster import Definitions
-
-from pluginlake.definitions.lineage import lineage_definitions
-from pluginlake.plugins.dagster import load_merged_definitions
-
-defs = Definitions.merge(load_merged_definitions(), lineage_definitions())
+from pluginlake.definitions.station import defs as defs
