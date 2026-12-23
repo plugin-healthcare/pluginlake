@@ -99,4 +99,8 @@ Scaffold a conformant project package, implement its assets and routers, then ad
 uv run pluginlake init my-project
 ```
 
+The generated settings class and manifest use `MY_PROJECT_` by default. To keep an existing prefix, pass it unchanged to `project_settings_config()` and set the manifest's `config_prefix` to the same string.
+For example, with `OMOP_`, a `password: SecretStr` field reads `OMOP_PASSWORD` or the mounted file `/run/secrets/omop_password`.
+Call `Settings.load()` at the project entry point and pass the instance to its consumers. Run `pluginlake verify` with the project's required configuration available; it checks the prefix and loads the settings.
+
 Add a `[[projects]]` entry pointing at the new checkout (or its pinned source) and run `pluginlake up` again. The `pluginlake-ehds-demo` repository is a complete worked example of a project package.

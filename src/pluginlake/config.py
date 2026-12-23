@@ -52,7 +52,7 @@ SECRETS_DIR = Path("/run/secrets")
 
 
 def settings_config(env_prefix: str = "") -> SettingsConfigDict:
-    """Configure the root settings and project classes that still use free prefixes.
+    """Configure permissive settings such as the process-wide root.
 
     Settings read a ``.env`` file and ignore unknown keys, so one ``.env`` can
     serve every settings class.
@@ -68,6 +68,8 @@ def settings_config(env_prefix: str = "") -> SettingsConfigDict:
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        dotenv_filtering=None,
+        secrets_dir=None,
     )
 
 
@@ -80,6 +82,20 @@ ResolvedPath = Annotated[Path, AfterValidator(Path.resolve)]
 # ---------------------------------------------------------------------------
 
 _COMPONENT_NAME = re.compile(r"^[a-z][a-z0-9_]*[a-z0-9]$")
+
+
+def prefixed_settings_config(env_prefix: str, *, secrets_prefix: str | None = None) -> SettingsConfigDict:
+    """Configure the shared sources for core or project settings; secret names default to the environment prefix."""
+    return SettingsConfigDict(
+        env_prefix=env_prefix,
+        env_file=".env",
+        env_file_encoding="utf-8",
+        dotenv_filtering="match_prefix",
+        extra="forbid",
+        secrets_dir=SECRETS_DIR,
+        secrets_dir_missing="ok",
+        secrets_prefix=secrets_prefix,
+    )
 
 
 class SettingsLoadError(ValueError):
@@ -103,16 +119,7 @@ def component_config(component: str) -> SettingsConfigDict:
     if not _COMPONENT_NAME.match(component):
         msg = f"invalid component name {component!r}: use lowercase letters, digits and underscores."
         raise ValueError(msg)
-    return SettingsConfigDict(
-        env_prefix=f"PLUGINLAKE_{component.upper()}_",
-        env_file=".env",
-        env_file_encoding="utf-8",
-        dotenv_filtering="match_prefix",
-        extra="forbid",
-        secrets_dir=SECRETS_DIR,
-        secrets_dir_missing="ok",
-        secrets_prefix=f"{component}_",
-    )
+    return prefixed_settings_config(f"PLUGINLAKE_{component.upper()}_", secrets_prefix=f"{component}_")
 
 
 class ComponentSettings(BaseSettings):
@@ -122,6 +129,8 @@ class ComponentSettings(BaseSettings):
     constructor arguments, environment variables, ``.env``, secret files, field defaults.
     Build an instance once at process start with :meth:`load` and pass it on; do not create one in a handler.
     """
+
+    model_config = prefixed_settings_config("")
 
     @classmethod
     def settings_customise_sources(
@@ -153,14 +162,19 @@ class ComponentSettings(BaseSettings):
     @classmethod
     def _describe(cls, exc: ValidationError) -> str:
         env_prefix = cls.model_config.get("env_prefix", "")
-        secrets_prefix = cls.model_config.get("secrets_prefix", "")
+        secrets_prefix = cls.model_config.get("secrets_prefix")
+        if secrets_prefix is None:
+            secrets_prefix = env_prefix
+        secrets_dir = cls.model_config.get("secrets_dir")
         lines = [f"Invalid {cls.__name__}:"]
         for error in exc.errors():
             field = str(error["loc"][0]) if error["loc"] else ""
             source = f"{env_prefix}{field}".upper()
             annotation = cls.model_fields[field].annotation if field in cls.model_fields else None
-            if annotation is SecretStr:
-                source += f" or the secret file {SECRETS_DIR / f'{secrets_prefix}{field}'}"
+            if annotation is SecretStr and secrets_dir:
+                directories = (secrets_dir,) if isinstance(secrets_dir, (str, Path)) else secrets_dir
+                for directory in directories:
+                    source += f" or the secret file {Path(directory) / f'{secrets_prefix}{field}'}"
             lines.append(f"  {source}: {error['msg']}")
         return "\n".join(lines)
 

@@ -33,12 +33,12 @@ Some images, such as the Dagster webserver and the dashboards, do not install pl
 - Unknown keys with the component's prefix in `.env` are an error.
 - Settings are built once at process start with `load()` and passed on: FastAPI app state and dependencies, Dagster resources, function arguments.
 - `pluginlake.toml` is validated by its file model and reaches containers as environment variables; settings classes do not read it.
-- Projects follow the same structure with the prefix `PLUGINLAKE_PROJECT_<PROJECT>_` (ADR-009).
+- Projects use the same settings base and sources, but choose their own environment prefix and declare it in the manifest (ADR-009). The prefix is not derived from the project id.
 - The Dagster webserver launcher keeps a self-contained class, and the OpenLineage variables keep their upstream names.
 
 ## Consequences
 
-- Existing `DUCKLAKE_*` and `DASHBOARD_*` variables and project prefixes are renamed; operators update their `.env` files.
+- Core component renames such as `DUCKLAKE_*` require operators to update their `.env` files; existing project prefixes need not change.
 - A missing value fails at start-up with the name of the variable or secret file to set.
 - Tests build settings with constructor arguments or a temporary secrets directory, without patching modules.
 

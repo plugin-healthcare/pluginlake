@@ -49,8 +49,8 @@ class IngestionSettings(ComponentSettings):      # PLUGINLAKE_INGEST_*
     max_file_size_mb: int = 500
 
 # project package, e.g. ehds_demo/config.py
-class EhdsDemoSettings(ProjectSettings):         # PLUGINLAKE_PROJECT_EHDS_DEMO_*
-    model_config = project_settings_config("ehds_demo")
+class EhdsDemoSettings(ProjectSettings):         # project-chosen prefix, declared in the manifest
+    model_config = project_settings_config("OMOP_")
 ```
 
 Option B, one root `BaseSettings` with a nested `BaseModel` section per component (`env_nested_delimiter="__"`, so `PLUGINLAKE_DUCKLAKE__PG_HOST`).
@@ -101,7 +101,7 @@ That container is not a settings class and has no sources of its own.
 - A component's settings class lives in the `config.py` of the package that owns the component, such as `pluginlake/core/config.py` or `pluginlake/api/config.py`.
 - The root, `ComponentSettings`, `component_config()` and shared types such as `ResolvedPath` live in `pluginlake/config.py`.
 - File and section models of `pluginlake.toml` and `secrets.toml` live in `pluginlake/deploy/config.py`.
-- Project settings live in the project package and subclass `ProjectSettings` from `pluginlake.plugins.base`.
+- Project settings live in the project package. The scaffold uses `ProjectSettings` from `pluginlake.plugins.base`; a direct `ComponentSettings` subclass also conforms.
 - The dashboards (`pluginlake-ui`) are a separate image without pluginlake installed; they keep their own `config.py` with the same rules and prefix.
 - `pluginlake/deploy/dagster_env.py` keeps its own class, because the `dagster-webserver` image does not install pluginlake; it follows the same rules by convention and a test guards that it has no pluginlake imports.
 
@@ -166,7 +166,7 @@ Unknown keys:
 ## Prefix scheme
 
 - `PLUGINLAKE_<COMPONENT>_` is the only scheme for pluginlake's own settings.
-  Projects use `PLUGINLAKE_PROJECT_<PROJECT>_`, so a project cannot collide with a core component.
+  Projects choose their own nonempty `config_prefix`. Choose a prefix that does not overlap with core or another installed project.
 - A component name is lowercase letters, digits and underscores (`component_config()` checks this).
 - No component prefix may be the start of another settings variable.
   Example of a collision: the root field `PLUGINLAKE_LOG_LEVEL` and `LogSettings` with prefix `PLUGINLAKE_LOG_`.
@@ -219,9 +219,9 @@ Typer 0.29 validates each option with Pydantic internally, but does not take a P
 
 ## Projects
 
-- `ProjectSettings` becomes a `ComponentSettings`, so projects get the same sources, secret files and error messages.
-- `project_settings_config(project)` returns `component_config(f"project_{project}")`: environment `PLUGINLAKE_PROJECT_<PROJECT>_`, secret files `project_<project>_<field>`.
-- The manifest's `config_prefix` is derived from the project id instead of chosen freely; the conformance suite checks that the project's settings class uses it.
+- `ProjectSettings` subclasses `ComponentSettings`, so projects use the same source precedence, filtered `.env`, file secrets and `load()` error reporting as core.
+- Pass the complete project-chosen prefix to `project_settings_config()`. For example, `project_settings_config("OMOP_")` reads `OMOP_PASSWORD` or `/run/secrets/omop_password` for a `password: SecretStr` field.
+- `pluginlake init` suggests a prefix based on the project id; it is not a naming requirement. If a manifest declares settings, `pluginlake verify` checks the base class and exact match of `config_prefix` with `env_prefix`, then calls the class's `load()` using the current environment and mounted secrets.
 - Projects and federations are many to many; settings that belong to a federation (contracts, permits, SDC) are not project settings.
 
 ## Inventory
@@ -244,7 +244,7 @@ API request and response models are not configuration and are left out.
 | `BootstrapSettings` | `deploy/config.py` | Migrated to component `bootstrap` | Hosts and roles come from `APPLICATIONS`; mounted paths are not settings |
 | `GroupsHookSettings` | `deploy/config.py` | Migrated to component `groups_hook` | Listener and signature tolerance are settings; the hook reads its mounted key and project ID on each request |
 | `DagsterPostgresSettings` | `deploy/dagster_env.py` | Stays, self-contained | Exception: no pluginlake imports |
-| `ProjectSettings` | `plugins/base.py` | Stays, becomes a `ComponentSettings` | Prefix `PLUGINLAKE_PROJECT_<PROJECT>_` |
+| `ProjectSettings` | `plugins/base.py` | Migrated to `ComponentSettings` | Project-chosen prefix, matching the manifest's `config_prefix` |
 | `DashboardSettings` | `pluginlake-ui/datastation/config.py` | Stays as component `dashboard` | Prefix `PLUGINLAKE_DASHBOARD_`; `get_settings()` cached; application metadata will come from the shared registry package |
 | `StationConfig` | `deploy/config.py` | Stays, file model of `pluginlake.toml` | `extra="forbid"` on the file and every section |
 | `StationSettings` | `deploy/config.py` | Stays | `[station]` section model, not a settings class |
@@ -271,7 +271,7 @@ DuckLake follows this structure on the settings branch:
 To replace the current "Configuration" section:
 
 - Every component has one settings class, a subclass of `ComponentSettings` with `model_config = component_config("<component>")`, in the `config.py` of the package that owns it.
-- Environment variables are `PLUGINLAKE_<COMPONENT>_<FIELD>`; projects use `PLUGINLAKE_PROJECT_<PROJECT>_`. Do not add another prefix scheme.
+- Core environment variables are `PLUGINLAKE_<COMPONENT>_<FIELD>`; projects use their manifest's `config_prefix` unchanged.
 - Use `BaseSettings` only for settings read from the environment, `.env` or secret files. Use `BaseModel` for files, sections and fixed values; a `BaseModel` never reads the environment.
 - Load settings once at process start with `.load()` and pass them on (app state and `Depends`, Dagster resources, function arguments). Never create settings in a handler, asset, page or at module level.
 - Secret fields are `SecretStr` and come from `/run/secrets/<component>_<field>`. Never put a secret in an environment variable in compose.

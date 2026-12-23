@@ -6,9 +6,8 @@ from pluginlake.plugins.base import ProjectSettings, project_settings_config
 class Settings(ProjectSettings):
     """Settings for $project_id.
 
-    Environment variables are prefixed with ``$config_prefix``. Every field has
-    a default so the project's config loads without external configuration,
-    which the conformance suite requires.
+    ``$config_prefix`` is this project's chosen prefix and must match its manifest.
+    Load once at the process entry point with ``Settings.load()`` and pass the instance to consumers.
     """
 
     model_config = project_settings_config("$config_prefix")
