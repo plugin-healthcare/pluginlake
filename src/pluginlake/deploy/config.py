@@ -86,8 +86,8 @@ class GroupsHookSettings(ComponentSettings):
     tolerance_seconds: int = 300
 
 
-class ProjectSpec(BaseModel):
-    """A single project to deploy on the station.
+class ProjectSpec(BaseModel, extra="forbid"):
+    """One ``[[projects]]`` entry in the station TOML.
 
     Exactly one of ``path`` (local checkout, dev) or ``source`` (a pip/uv
     install spec, e.g. PyPI or ``git+URL@rev``) must be set.
@@ -116,8 +116,8 @@ class ProjectSpec(BaseModel):
         return self.source  # ty: ignore[invalid-return-type]
 
 
-class StationSettings(BaseModel):
-    """Node-level settings for the data station."""
+class StationSettings(BaseModel, extra="forbid"):
+    """The ``[station]`` TOML section: API endpoint and development stack options."""
 
     endpoint_url: str = Field(default="http://localhost:8000", description="Public endpoint URL of the station API.")
     dashboards: bool = Field(default=True, description="Whether to start the datastation dashboard UI.")
@@ -132,8 +132,8 @@ class StationSettings(BaseModel):
     )
 
 
-class MonitoringSettings(BaseModel):
-    """Prometheus monitoring of the station (compose profile ``monitoring``)."""
+class MonitoringSettings(BaseModel, extra="forbid"):
+    """The ``[monitoring]`` TOML section: Prometheus and exporter options."""
 
     enabled: bool = Field(default=False, description="Start Prometheus and the exporters (compose profile).")
     cadvisor: bool = Field(
@@ -160,8 +160,8 @@ class MonitoringSettings(BaseModel):
     )
 
 
-class NodeSettings(BaseModel):
-    """Production node settings that compose needs before any container starts.
+class NodeSettings(BaseModel, extra="forbid"):
+    """The ``[node]`` TOML section: production values needed before any container starts.
 
     ``pluginlake setup`` writes them to ``compose.env``. A domain below ``.localhost`` is a local node.
     """
@@ -178,7 +178,7 @@ class NodeSettings(BaseModel):
     )
 
 
-class StationConfig(BaseModel):
+class StationConfig(BaseModel, extra="forbid"):
     """Parsed ``pluginlake.toml`` station configuration."""
 
     station: StationSettings = Field(default_factory=StationSettings)

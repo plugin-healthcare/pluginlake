@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from pluginlake.config import SettingsLoadError
 from pluginlake.deploy.config import (
@@ -86,6 +87,24 @@ def test_load_station_config(tmp_path: Path):
 def test_load_missing_config_raises(tmp_path: Path):
     with pytest.raises(FileNotFoundError):
         load_station_config(tmp_path / "nope.toml")
+
+
+@pytest.mark.parametrize(
+    ("toml", "location"),
+    [
+        ("[stations]", ("stations",)),
+        ("[station]\ndashbord = true", ("station", "dashbord")),
+        ('[node]\ndomian = "lake.test"', ("node", "domian")),
+        ("[monitoring]\nenable = true", ("monitoring", "enable")),
+        ('[[projects]]\nname = "demo"\npath = "../demo"\nbranch = "main"', ("projects", 0, "branch")),
+    ],
+)
+def test_unknown_station_config_keys_are_rejected(tmp_path, toml, location):
+    path = tmp_path / "pluginlake.toml"
+    path.write_text(toml, encoding="utf-8")
+    with pytest.raises(ValidationError) as error:
+        load_station_config(path)
+    assert [(e["loc"], e["type"]) for e in error.value.errors()] == [(location, "extra_forbidden")]
 
 
 def test_monitoring_defaults_off():

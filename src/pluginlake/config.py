@@ -179,6 +179,7 @@ class PluginlakeSettings(ComponentSettings):
 
     model_config = settings_config("PLUGINLAKE_")
 
+    config: Path = Path("pluginlake.toml")
     debug: bool = False
     log_level: LogLevel = LogLevel.INFO
     verbose: bool = False

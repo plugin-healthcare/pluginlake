@@ -48,6 +48,11 @@ path = "../pluginlake-ehds-demo"
 
 Exactly one of `path` or `source` must be set per project. See `src/pluginlake/deploy/config.py` for the full schema.
 The `[monitoring]` section is optional and described in the [monitoring guide](monitoring.md).
+Unknown keys or sections are errors, including keys in `[[projects]]`. `pluginlake up` validates before invoking Compose, and `pluginlake setup` validates before writing node files.
+
+To select another station file, run `pluginlake up --config path/to/station.toml` or `pluginlake setup --config path/to/station.toml`.
+Without `--config`, both commands use `PLUGINLAKE_CONFIG` from the environment, then from `.env` in the working directory, then `./pluginlake.toml`.
+Local project paths are relative to the selected TOML file. For the production `just setup` and `just up` recipes, set `PLUGINLAKE_CONFIG` to the host path to mount.
 
 ## Bring the station up
 

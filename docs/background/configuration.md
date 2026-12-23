@@ -94,7 +94,7 @@ That container is not a settings class and has no sources of its own.
   A `BaseModel` never reads `os.environ`, never calls a settings class and never has a settings class as a default factory.
 - A `BaseModel` that describes an operator-edited file sets `extra="forbid"`, so a typo is an error.
 - Names: settings classes end in `Settings`; file models end in `Config`; section models are named after the section.
-  The current section models `StationSettings`, `NodeSettings` and `MonitoringSettings` are renamed to `StationSection`, `NodeSection` and `MonitoringSection` so they are not taken for settings classes.
+  The existing section models `StationSettings`, `NodeSettings` and `MonitoringSettings` keep their public names; their docstrings identify the TOML section. They do not read environment variables.
 
 ## Where each class lives
 
@@ -115,7 +115,7 @@ No module-level instance, no instance created inside a request handler, asset or
 | API (FastAPI) | `create_app()` or the lifespan | `app.state`, read by a dependency (`Depends`) |
 | Dagster code server and runs | The resource or IO manager factory | Resource attributes, constructor arguments |
 | Dashboards (Streamlit) | `get_settings()` decorated with `st.cache_resource` | Called inside functions, never at module level |
-| CLI command (Typer) | The command function | Arguments to the functions it calls |
+| CLI command (argparse) | The CLI entry point | Arguments to the functions it calls |
 | Groups webhook | `main()` | `create_app(settings)`; the listener uses the same settings |
 | One-shot scripts (`bootstrap`, `init_databases`) | `main()` | Arguments |
 
@@ -149,8 +149,7 @@ Unknown keys:
 - `ComponentSettings` uses `extra="forbid"` together with `dotenv_filtering="match_prefix"`.
   A key with the component's prefix that is not a field, such as `PLUGINLAKE_DUCKLAKE_PG_HSOT` in `.env`, is an error; keys of other components are skipped.
   Real environment variables with an unknown name are ignored by pydantic-settings, so a typo there is not detected.
-- `StationConfig` and its sections must use `extra="forbid"`, so an unknown key in `pluginlake.toml` is an error at `pluginlake up` and `pluginlake setup`.
-  Today they use the Pydantic default and silently drop unknown keys.
+- `StationConfig` and its sections use `extra="forbid"`. Both `pluginlake up` and `pluginlake setup` reject unknown keys, including in individual `[[projects]]` entries, before starting Compose or writing setup files.
 - `PluginlakeSettings` keeps `extra="ignore"`: its prefix `PLUGINLAKE_` is the start of every component prefix, and with `forbid` it would reject `PLUGINLAKE_DUCKLAKE_PG_HOST` as an unknown field.
 
 ## Secrets
@@ -205,18 +204,17 @@ Classification of the values found in the review:
 | Paths inside containers (`/ca`, `/tls`, `/opt/projects`, `/bootstrap/...`) | Constants | Stay constants; they match the Compose mounts, not operator settings |
 | `ducklake` catalog alias and default schema `main` (`io_manager.py`) | Constants | Stay constants |
 | Hosts, ports and timeout in `utils/devenv.py` | Constants | Settings of the development environment, read by the dev tooling only |
-| Default path of `pluginlake.toml` (`cli/main.py`) | Constant | A CLI option with a default and an environment variable (`PLUGINLAKE_CONFIG`) |
+| Station file path | Root setting `PluginlakeSettings.config`, default `pluginlake.toml` | Override with `PLUGINLAKE_CONFIG` or an explicit CLI `--config`; only `up` and `setup` read the file |
 | Compose profiles and the Marquez URL (`cli/up.py`) | Constants | Stay constants |
 | `/run/secrets` | Defined twice | Once in `pluginlake/config.py`, plus the self-contained copy in `dagster_env.py` |
 
 ## Command line
 
-The CLI moves from `argparse` to Typer, as already planned for the CLI story.
+The current CLI uses `argparse`. A separate CLI migration plans to use Typer.
 Typer 0.29 validates each option with Pydantic internally, but does not take a Pydantic model as a parameter; bridges such as `typantic` are third-party and not needed.
 
-- Options are plain Typer parameters.
-- A command that needs settings passes the options it received as constructor arguments, which have the highest priority, and lets the other fields come from their sources.
-- `--config` points to `pluginlake.toml` and is loaded with `load_station_config()` into `StationConfig`.
+- `up` and `setup` select the station file in this order: `--config`, `PLUGINLAKE_CONFIG` in the process environment, `PLUGINLAKE_CONFIG` in the working directory's `.env`, then `./pluginlake.toml`.
+- `load_station_config()` parses the selected file into `StationConfig`; settings classes select the path but do not parse TOML.
 - pydantic-settings' own `CliApp` was considered; it would generate options from settings classes, but mixes the command tree with the settings and gives less control over help and output than Typer with Rich.
 
 ## Projects
@@ -249,9 +247,9 @@ API request and response models are not configuration and are left out.
 | `ProjectSettings` | `plugins/base.py` | Stays, becomes a `ComponentSettings` | Prefix `PLUGINLAKE_PROJECT_<PROJECT>_` |
 | `DashboardSettings` | `pluginlake-ui/datastation/config.py` | Stays as component `dashboard` | Prefix `PLUGINLAKE_DASHBOARD_`; `get_settings()` cached; application metadata will come from the shared registry package |
 | `StationConfig` | `deploy/config.py` | Stays, file model of `pluginlake.toml` | `extra="forbid"` on the file and every section |
-| `StationSettings` | `deploy/config.py` | Stays, renamed `StationSection` | Section model, not a settings class |
-| `NodeSettings` | `deploy/config.py` | Stays, renamed `NodeSection` | Section model |
-| `MonitoringSettings` | `deploy/config.py` | Stays, renamed `MonitoringSection` | Section model |
+| `StationSettings` | `deploy/config.py` | Stays | `[station]` section model, not a settings class |
+| `NodeSettings` | `deploy/config.py` | Stays | `[node]` section model |
+| `MonitoringSettings` | `deploy/config.py` | Stays | `[monitoring]` section model |
 | `ProjectSpec` | `deploy/config.py` | Stays | Section model |
 | `InitConfig`, `SecretSpec` | `deploy/config.py` | Stay | File model of `secrets.toml` |
 | `ImportSpec`, `ProjectManifest` | `plugins/manifest.py` | Stay | Models of a project's manifest, not settings |
@@ -284,4 +282,3 @@ To replace the current "Configuration" section:
 
 - Which settings are locked, per ADR (Nuts, SDC, supply chain), and should `pluginlake status` show the effective configuration including them?
 - Should the node folder layout (config, data, logs, secrets) from the node set-up spike change where `pluginlake.toml` and the secrets directory live, and thereby the default of `SECRETS_DIR`?
-- Is renaming the section models worth the churn in `pluginlake.toml` documentation, given that the TOML keys themselves do not change?
