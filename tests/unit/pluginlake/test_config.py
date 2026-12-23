@@ -12,7 +12,6 @@ from pluginlake.config import (
     Settings,
     StorageLayer,
     StorageSettings,
-    secrets_dir,
 )
 
 
@@ -132,11 +131,6 @@ def test_server_settings_from_env(monkeypatch: pytest.MonkeyPatch):
     assert s.port == 9090
 
 
-def test_secrets_dir_is_none_without_run_secrets(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    monkeypatch.setattr("pluginlake.config.SECRETS_DIR", tmp_path / "missing")
-    assert secrets_dir() is None
-
-
 def test_all_default_configs_load():
     """All settings classes with only optional fields instantiate without error."""
     Settings()
@@ -202,3 +196,34 @@ def test_log_settings_from_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     monkeypatch.setenv("PLUGINLAKE_LOG_BASE_DIR", str(tmp_path / "custom"))
     s = LogSettings()
     assert s.base_dir == tmp_path / "custom"
+
+
+# ---------------------------------------------------------------------------
+# ComponentSettings
+# ---------------------------------------------------------------------------
+
+from pluginlake.config import ComponentSettings, SettingsLoadError, component_config  # noqa: E402
+
+
+class _ExampleSettings(ComponentSettings):
+    model_config = component_config("example")
+
+    url: str = "http://example"
+
+
+def test_component_settings_skip_other_components_in_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("PLUGINLAKE_EXAMPLE_URL=http://dotenv\nPLUGINLAKE_SERVER_PORT=1\n", encoding="utf-8")
+    assert _ExampleSettings.load().url == "http://dotenv"
+
+
+def test_component_settings_reject_unknown_own_key_in_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("PLUGINLAKE_EXAMPLE_ULR=http://typo\n", encoding="utf-8")
+    with pytest.raises(SettingsLoadError, match="PLUGINLAKE_EXAMPLE_ULR"):
+        _ExampleSettings.load()
+
+
+def test_component_config_rejects_invalid_name():
+    with pytest.raises(ValueError, match="invalid component name"):
+        component_config("Duck-Lake")

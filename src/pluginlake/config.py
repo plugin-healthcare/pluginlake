@@ -8,12 +8,18 @@ for the applicable prefix.
 """
 
 import logging
+import re
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import AfterValidator, Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import AfterValidator, Field, SecretStr, ValidationError
+from pydantic_settings import (
+    BaseSettings,
+    NestedSecretsSettingsSource,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 
 # ---------------------------------------------------------------------------
 # Enums
@@ -45,32 +51,21 @@ class StorageLayer(StrEnum):
 
 
 # ---------------------------------------------------------------------------
-# Docker secrets
+# Shared settings config
 # ---------------------------------------------------------------------------
 
 SECRETS_DIR = Path("/run/secrets")
+"""Where compose mounts secret files; :class:`ComponentSettings` reads them when the directory exists."""
 
 
-def secrets_dir() -> Path | None:
-    """Directory pydantic reads secret files from, if present.
-
-    Compose mounts secrets as ``/run/secrets/<env_prefix><field>`` (lowercase), so a
-    settings class with ``settings_config(..., secrets=True)`` reads e.g. ``DUCKLAKE_PG_PASSWORD``
-    from ``/run/secrets/ducklake_pg_password``. Environment variables take precedence.
-    Returns ``None`` outside containers, where pydantic would warn about a missing directory.
-    """
-    return SECRETS_DIR if SECRETS_DIR.is_dir() else None
-
-
-def settings_config(env_prefix: str = "", *, secrets: bool = False) -> SettingsConfigDict:
-    """Return the ``model_config`` shared by all pluginlake settings classes.
+def settings_config(env_prefix: str = "") -> SettingsConfigDict:
+    """Return the ``model_config`` of settings classes that are not yet a :class:`ComponentSettings`.
 
     Settings read a ``.env`` file and ignore unknown keys, so one ``.env`` can
     serve every settings class.
 
     Args:
         env_prefix: Environment-variable prefix of the settings class.
-        secrets: Also read fields from Docker secret files (see :func:`secrets_dir`).
 
     Returns:
         The settings config dict.
@@ -80,12 +75,101 @@ def settings_config(env_prefix: str = "", *, secrets: bool = False) -> SettingsC
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
-        secrets_dir=secrets_dir() if secrets else None,
     )
 
 
 ResolvedPath = Annotated[Path, AfterValidator(Path.resolve)]
 """A path made absolute (relative to the working directory) on validation."""
+
+
+# ---------------------------------------------------------------------------
+# Component settings
+# ---------------------------------------------------------------------------
+
+_COMPONENT_NAME = re.compile(r"^[a-z][a-z0-9_]*[a-z0-9]$")
+
+
+class SettingsLoadError(ValueError):
+    """Settings could not be loaded; the message names the variables and secret files to set."""
+
+
+def component_config(component: str) -> SettingsConfigDict:
+    """Return the ``model_config`` of a :class:`ComponentSettings` subclass.
+
+    Args:
+        component: Lowercase component name, such as ``ducklake``.
+
+    Returns:
+        A config that reads ``PLUGINLAKE_<COMPONENT>_<FIELD>`` from the environment and ``.env``, and
+        ``<component>_<field>`` from the secrets directory. Unknown ``PLUGINLAKE_<COMPONENT>_`` keys in ``.env``
+        are an error; other keys in ``.env`` belong to other components and are skipped.
+
+    Raises:
+        ValueError: If the component name is not lowercase letters, digits and underscores.
+    """
+    if not _COMPONENT_NAME.match(component):
+        msg = f"invalid component name {component!r}: use lowercase letters, digits and underscores."
+        raise ValueError(msg)
+    return SettingsConfigDict(
+        env_prefix=f"PLUGINLAKE_{component.upper()}_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        dotenv_filtering="match_prefix",
+        extra="forbid",
+        secrets_dir=SECRETS_DIR,
+        secrets_dir_missing="ok",
+        secrets_prefix=f"{component}_",
+    )
+
+
+class ComponentSettings(BaseSettings):
+    """Base class for the settings of one component (see ``docs/background/configuration.md``).
+
+    A subclass sets ``model_config = component_config("<component>")``. Sources, highest priority first:
+    constructor arguments, environment variables, ``.env``, secret files, field defaults.
+    Build an instance once at process start with :meth:`load` and pass it on; do not create one in a handler.
+    """
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],  # noqa: ARG003 (part of the pydantic-settings hook)
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        """Read secret files by ``secrets_prefix`` instead of the full environment prefix."""
+        return (init_settings, env_settings, dotenv_settings, NestedSecretsSettingsSource(file_secret_settings))
+
+    @classmethod
+    def load(cls) -> Self:
+        """Load the settings from their sources.
+
+        Returns:
+            The validated settings.
+
+        Raises:
+            SettingsLoadError: If a value is missing or invalid, naming the variable or secret file to set.
+        """
+        try:
+            return cls()
+        except ValidationError as exc:
+            raise SettingsLoadError(cls._describe(exc)) from exc
+
+    @classmethod
+    def _describe(cls, exc: ValidationError) -> str:
+        env_prefix = cls.model_config.get("env_prefix", "")
+        secrets_prefix = cls.model_config.get("secrets_prefix", "")
+        lines = [f"Invalid {cls.__name__}:"]
+        for error in exc.errors():
+            field = str(error["loc"][0]) if error["loc"] else ""
+            source = f"{env_prefix}{field}".upper()
+            annotation = cls.model_fields[field].annotation if field in cls.model_fields else None
+            if annotation is SecretStr:
+                source += f" or the secret file {SECRETS_DIR / f'{secrets_prefix}{field}'}"
+            lines.append(f"  {source}: {error['msg']}")
+        return "\n".join(lines)
 
 
 # ---------------------------------------------------------------------------

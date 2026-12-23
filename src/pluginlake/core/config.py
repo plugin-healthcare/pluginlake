@@ -1,20 +1,18 @@
 """Configuration for the DuckLake data catalog."""
 
 from pydantic import SecretStr
-from pydantic_settings import BaseSettings
 
-from pluginlake.config import settings_config
+from pluginlake.config import ComponentSettings, component_config
 
 
-class DuckLakeSettings(BaseSettings):
+class DuckLakeSettings(ComponentSettings):
     """DuckLake catalog settings.
 
-    All settings can be overridden via environment variables
-    prefixed with ``DUCKLAKE_``. In compose the password is the Docker secret
-    ``/run/secrets/ducklake_pg_password``.
+    Environment variables are prefixed with ``PLUGINLAKE_DUCKLAKE_``. The password is read from the secret file
+    ``/run/secrets/ducklake_pg_password`` (or ``PLUGINLAKE_DUCKLAKE_PG_PASSWORD`` outside containers).
     """
 
-    model_config = settings_config("DUCKLAKE_", secrets=True)
+    model_config = component_config("ducklake")
 
     pg_host: str
     pg_port: int = 5432

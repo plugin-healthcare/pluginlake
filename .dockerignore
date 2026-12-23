@@ -21,6 +21,7 @@ examples/
 .env
 .env.*
 !.env.example
+secrets/
 .coverage
 .pre-commit-config.yaml
 zensical.toml

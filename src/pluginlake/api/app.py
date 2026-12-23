@@ -23,7 +23,7 @@ from pluginlake.api.routers import (
 )
 from pluginlake.config import LogSettings, Settings
 from pluginlake.core.config import DuckLakeSettings
-from pluginlake.core.ducklake.setup import close_shared_connection, ensure_database
+from pluginlake.core.ducklake.setup import create_connection, ensure_database
 from pluginlake.plugins.discovery import discover_manifests, load_router
 from pluginlake.utils.logger import get_logger, setup_logging
 
@@ -37,14 +37,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     setup_logging(settings.effective_log_level)
     logger.info("pluginlake API starting")
 
-    ducklake_settings = DuckLakeSettings()  # type: ignore[missing-argument]
+    ducklake_settings = DuckLakeSettings.load()
     ensure_database(ducklake_settings)
+    app.state.ducklake = create_connection(ducklake_settings, pg_connection_cache=False)
 
     metrics_settings: MetricsSettings = app.state.metrics_settings
     metrics_server = start_metrics_server(metrics_settings) if metrics_settings.enabled else None
 
     yield
-    close_shared_connection()
+    app.state.ducklake.close()
     if metrics_server is not None:
         stop_metrics_server(metrics_server)
     logger.info("pluginlake API shutting down")

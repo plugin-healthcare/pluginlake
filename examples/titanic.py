@@ -16,8 +16,9 @@ To inspect the DuckLake catalog after materialization, open a DuckDB CLI::
 
     uv run python -c "
     import duckdb
+    from pluginlake.core.config import DuckLakeSettings
     from pluginlake.core.ducklake.setup import setup_ducklake
-    conn = setup_ducklake()
+    conn = setup_ducklake(DuckLakeSettings.load())
     conn.sql('SELECT table_schema, table_name FROM information_schema.tables WHERE table_catalog = \\'ducklake\\'').show()
     conn.sql('SELECT * FROM ducklake.main.titanic_raw LIMIT 5').show()
     conn.sql('SELECT * FROM ducklake.main.titanic_survival_by_class').show()

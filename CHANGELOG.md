@@ -23,6 +23,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Breaking: the DuckLake settings use the prefix `PLUGINLAKE_DUCKLAKE_` instead of `DUCKLAKE_` (for example `PLUGINLAKE_DUCKLAKE_PG_HOST`); rename them in your `.env`. The secret file stays `ducklake_pg_password`. They follow the new `ComponentSettings` base (ADR-014), are loaded once at start-up, and name the missing variable or secret file when a value is missing.
 - Breaking: `pluginlake up --dev` and the `up-dev` recipe are removed. `just up` is the production stack for every node, and a `.localhost` domain makes it a local node. The platform development stack stays in `just dev-up` and `just dev-local`.
 - `docs/guides/getting-started.md` is now the single entry point for deploying a platform node (it replaces `quick-start.md`), and the Titanic walkthrough moved to `docs/development/titanic-tutorial.md`.
 - The Zitadel bootstrap is a stateless `ZitadelBootstrap` class in `pluginlake.deploy.bootstrap`.

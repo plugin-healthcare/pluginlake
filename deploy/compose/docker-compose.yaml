@@ -144,10 +144,10 @@ services:
       dockerfile: deploy/docker/pluginlake.Dockerfile
     environment:
       <<: *dagster-db
-      DUCKLAKE_PG_USER: ducklake
-      DUCKLAKE_PG_HOST: postgres
-      DUCKLAKE_PG_PORT: "5432"
-      DUCKLAKE_PG_DB: ducklake
+      PLUGINLAKE_DUCKLAKE_PG_USER: ducklake
+      PLUGINLAKE_DUCKLAKE_PG_HOST: postgres
+      PLUGINLAKE_DUCKLAKE_PG_PORT: "5432"
+      PLUGINLAKE_DUCKLAKE_PG_DB: ducklake
       PLUGINLAKE_STORAGE_BASE_DIR: .data/storage
       # The lineage sensor sends an OpenLineage event per run to Marquez, which is part of every node.
       OPENLINEAGE_URL: http://marquez:5000
@@ -185,12 +185,12 @@ services:
       context: ../../
       dockerfile: deploy/docker/pluginlake.Dockerfile
     environment:
-      DUCKLAKE_PG_USER: ducklake
+      PLUGINLAKE_DUCKLAKE_PG_USER: ducklake
       PLUGINLAKE_SERVER_HOST: 0.0.0.0
       PLUGINLAKE_SERVER_PORT: "8000"
-      DUCKLAKE_PG_HOST: postgres
-      DUCKLAKE_PG_PORT: "5432"
-      DUCKLAKE_PG_DB: ducklake
+      PLUGINLAKE_DUCKLAKE_PG_HOST: postgres
+      PLUGINLAKE_DUCKLAKE_PG_PORT: "5432"
+      PLUGINLAKE_DUCKLAKE_PG_DB: ducklake
       PLUGINLAKE_INGEST_DAGSTER_WEBSERVER_URL: http://dagster-webserver:3000
       PLUGINLAKE_STORAGE_BASE_DIR: .data/storage
       PLUGINLAKE_METRICS_HOST: "0.0.0.0"
