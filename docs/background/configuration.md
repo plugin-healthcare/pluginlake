@@ -5,7 +5,7 @@ The decision itself is recorded in [ADR-014](../decisions/adr-014-configuration-
 
 ## Summary
 
-- Every component has one settings class, a subclass of `ComponentSettings`, that reads `PLUGINLAKE_<COMPONENT>_<FIELD>` from the environment and `.env`, and `<component>_<field>` from the secrets directory.
+- Core components use `ComponentSettings` to read `PLUGINLAKE_<COMPONENT>_<FIELD>` from the environment and `.env`, and `<component>_<field>` from the secrets directory. Projects choose their own prefix. Images that do not install core own their settings classes.
 - There is no single settings object for the whole platform; each process loads only the components it uses, once, at start-up, and passes them on.
 - `BaseSettings` is a source of values; `BaseModel` is the shape of a file or a section and never reads the environment.
 - `pluginlake.toml` is read in one place, by the CLI and `pluginlake setup`, through the file model `StationConfig`; containers receive its values as environment variables.
@@ -30,12 +30,13 @@ Option A, a small root plus one settings class per component, each loaded on its
 
 ```python
 # pluginlake/config.py
-class PluginlakeSettings(BaseSettings):          # root: PLUGINLAKE_DEBUG, PLUGINLAKE_LOG_LEVEL
-    debug: bool = False
-    log_level: LogLevel = LogLevel.INFO
-
 class ComponentSettings(BaseSettings):           # shared sources and load(), no fields
     ...
+
+class PluginlakeSettings(ComponentSettings):     # root: PLUGINLAKE_DEBUG, PLUGINLAKE_LOG_LEVEL
+    model_config = settings_config("PLUGINLAKE_")
+    debug: bool = False
+    log_level: LogLevel = LogLevel.INFO
 
 # pluginlake/core/config.py
 class DuckLakeSettings(ComponentSettings):       # PLUGINLAKE_DUCKLAKE_*, /run/secrets/ducklake_*
@@ -117,7 +118,7 @@ No module-level instance, no instance created inside a request handler, asset or
 | Dashboards (Streamlit) | `get_settings()` decorated with `st.cache_resource` | Called inside functions, never at module level |
 | CLI command (argparse) | The CLI entry point | Arguments to the functions it calls |
 | Groups webhook | `main()` | `create_app(settings)`; the listener uses the same settings |
-| One-shot scripts (`bootstrap`, `init_databases`) | `main()` | Arguments |
+| Bootstrap | `main()` | Arguments |
 
 `ComponentSettings.load()` builds the instance and turns a `ValidationError` into a `SettingsLoadError` that names the environment variable or the secret file to set:
 
@@ -176,17 +177,24 @@ Unknown keys:
   - `DAGSTER_PG_*` in `dagster_env.py`, because `dagster.yaml` reads those names.
   - Variables of third-party images (`POSTGRES_*`, `ZITADEL_*`, `OAUTH2_PROXY_*`), which are not read by pluginlake code.
 
+## Automated checks
+
+- Ruff rejects `os.getenv` and `os.environ` in shipped code, including file models that share a module with runtime settings. The Dagster launcher has a line-level exception to pass the parent environment to the child, not to look up settings.
+- The repository checks in `tests/unit/repo/test_settings_contract.py` discover the settings classes and check their docstrings, environment names (including aliases) and prefix collisions. They flag direct constructors, loading outside designated entry functions, settings used as model field factories, and station TOML loaders used inside settings classes.
+- The root `.env.example` is a curated local-development example, not an inventory of every setting. Every active or commented assignment needs an owning settings field or a dev Compose input. Project-specific examples belong with their project.
+
 ## Locked settings
 
 A locked setting is a value that an operator must not change on a node, because a federation, an ADR or the supply chain depends on it.
 Examples of the kind of value: the SDC threshold of a federation (ADR-006, ADR-009), the image digests of a release (`images.json`), the Nuts API version (ADR-006).
 
 - If nobody needs to read the value from configuration, it is a constant (`Final`) in the component's `config.py`.
-- If it must be visible as a setting (for example in the effective configuration that `pluginlake status` will show), it is a field marked locked, and `ComponentSettings` rejects any value from any source with a clear error.
-  The scratch test showed that a `model_validator(mode="before")` on a `ComponentSettings` rejects a value from the environment, `.env`, a secret file and a constructor argument, while the default still applies, so one validator covers every source.
+- If a fixed value must be visible in the effective configuration, declare it on the owning `ComponentSettings` subclass with `Locked` from `pluginlake.config`, for example `revision: Locked[int] = 1`.
+  Use an immutable default of the declared type: Pydantic uses this code-defined value without parsing it.
+  A constructor argument, environment variable, `.env` key or mounted secret that supplies the field is rejected, even if it equals the default. The field cannot be reassigned after loading.
 - Locked values that differ per federation are not node settings at all; they come with the federation's contract (ADR-008) and are out of scope here.
 
-The list of locked settings is not decided yet; see the open questions.
+**Current inventory: no node settings are locked.** Introducing a lock requires a decision in the relevant ADR, an entry here naming the component and field, and a test that the default works and each input source is rejected.
 
 ## Constants and settings
 
@@ -200,13 +208,13 @@ Classification of the values found in the review:
 | --- | --- | --- |
 | Applications behind the proxy: public name, upstream URL, required role, middleware and sidebar link | Bootstrap, routes and dashboard use `APPLICATIONS` from `pluginlake.deploy.applications` | Dashboard images copy this one module at build time; no generated environment variable or duplicate role map |
 | Identity headers, session cookie name and parts (`deploy/routes.py`) | Constants | Stay constants, next to `APPLICATIONS` |
-| File and folder names below the node folder (`deploy/setup.py`: `compose.env`, `tls/`, `traefik/routes.yaml`, `.setup.lock`) | Constants | Stay constants; they are the layout contract with the compose file. Moved to one `layout` module when the node folder layout is settled |
+| File and folder names below the node folder (`deploy/setup.py`: `compose.env`, `tls/`, `traefik/routes.yaml`, `.setup.lock`) | Constants | Stay in `deploy/setup.py`; they are the layout contract with the compose file |
 | Paths inside containers (`/ca`, `/tls`, `/opt/projects`, `/bootstrap/...`) | Constants | Stay constants; they match the Compose mounts, not operator settings |
 | `ducklake` catalog alias and default schema `main` (`io_manager.py`) | Constants | Stay constants |
-| Hosts, ports and timeout in `utils/devenv.py` | Constants | Settings of the development environment, read by the dev tooling only |
+| Hosts, ports and timeout used by `utils/devenv.py` | `DevEnvSettings` | Owned by `utils/config.py`, loaded by the dev tooling only |
 | Station file path | Root setting `PluginlakeSettings.config`, default `pluginlake.toml` | Override with `PLUGINLAKE_CONFIG` or an explicit CLI `--config`; only `up` and `setup` read the file |
 | Compose profiles and the Marquez URL (`cli/up.py`) | Constants | Stay constants |
-| `/run/secrets` | Defined twice | Once in `pluginlake/config.py`, plus the self-contained copy in `dagster_env.py` |
+| `/run/secrets` | Fixed container mount | `SECRETS_DIR` in `pluginlake/config.py`; the standalone launcher and dashboard use the same mount without importing core |
 
 ## Command line
 
@@ -215,6 +223,7 @@ Typer 0.29 validates each option with Pydantic internally, but does not take a P
 
 - `up` and `setup` select the station file in this order: `--config`, `PLUGINLAKE_CONFIG` in the process environment, `PLUGINLAKE_CONFIG` in the working directory's `.env`, then `./pluginlake.toml`.
 - `load_station_config()` parses the selected file into `StationConfig`; settings classes select the path but do not parse TOML.
+- Node-role-based profile selection is outside this configuration change; there is no node-role setting.
 - pydantic-settings' own `CliApp` was considered; it would generate options from settings classes, but mixes the command tree with the settings and gives less control over help and output than Typer with Rich.
 
 ## Projects
@@ -229,31 +238,30 @@ Typer 0.29 validates each option with Pydantic internally, but does not take a P
 Destination of every existing configuration class.
 API request and response models are not configuration and are left out.
 
-| Class | File | Destination | Notes |
+| Class | Current file | Destination | Notes |
 | --- | --- | --- | --- |
 | `Settings` | `config.py` | Stays, renamed `PluginlakeSettings` | Root, `extra="ignore"` |
-| `StorageSettings` | `config.py` | Stays as component `storage`, moves to `core/config.py` | Remove the fallback in `core/storage/layers.py` |
-| `ServerSettings` | `config.py` | Stays as component `server`, moves to `api/config.py` | |
-| `LogSettings` | `config.py` | Stays as component `logs`, moves to `api/config.py` | Prefix `PLUGINLAKE_LOG_` collides with `PLUGINLAKE_LOG_LEVEL` |
-| `DuckLakeSettings` | `core/config.py` | Stays, done in the proof of concept | Remove the unused `attach_url` |
-| `DuckDBLimitSettings` | `core/config.py` (open hardening branch) | Merge into `DuckLakeSettings` | Same component and prefix |
-| `IngestionSettings` | `api/config.py` | Stays as component `ingest` | `dagster_webserver_url` moves to `DagsterSettings` |
+| `StorageSettings` | `core/config.py` | Moved from root, component `storage` | Passed to `StorageLayerManager`; no fallback |
+| `ServerSettings` | `api/config.py` | Moved from root, component `server` | Bind address and port |
+| `LogSettings` | `api/config.py` | Moved from root, component `logs` | `PLUGINLAKE_LOGS_` avoids colliding with `PLUGINLAKE_LOG_LEVEL` |
+| `DuckLakeSettings` | `core/config.py` | Kept, component `ducklake` | Removed the unused `attach_url`; existing secret filename is unchanged |
+| `IngestionSettings` | `api/config.py` | Kept, component `ingest` | Dagster URL moved to `DagsterSettings` |
 | `DagsterSettings` (new) | `core/config.py` | New, component `dagster` | Dagster webserver URL, used by the ingest and assets routers |
 | `MetricsSettings` | `api/config.py` | Stays as component `metrics` | |
+| `DevEnvSettings` | `utils/config.py` | Added, component `devenv` | Local service-check hosts, ports and timeout |
 | `LineageSettings` | `core/lineage/config.py` | Stays as component `lineage` | Keeps the `OPENLINEAGE_*` aliases |
 | `BootstrapSettings` | `deploy/config.py` | Migrated to component `bootstrap` | Hosts and roles come from `APPLICATIONS`; mounted paths are not settings |
 | `GroupsHookSettings` | `deploy/config.py` | Migrated to component `groups_hook` | Listener and signature tolerance are settings; the hook reads its mounted key and project ID on each request |
-| `DagsterPostgresSettings` | `deploy/dagster_env.py` | Stays, self-contained | Exception: no pluginlake imports |
+| `DagsterPostgresSettings` | `deploy/dagster_env.py` | Kept, self-contained | Standalone launcher; only the dev `--ensure-db` path imports core |
 | `ProjectSettings` | `plugins/base.py` | Migrated to `ComponentSettings` | Project-chosen prefix, matching the manifest's `config_prefix` |
-| `DashboardSettings` | `pluginlake-ui/datastation/config.py` | Migrated to component `dashboard` | Prefix `PLUGINLAKE_DASHBOARD_`; `get_settings()` cached; sidebar uses shared registry metadata |
+| `DashboardSettings` | `pluginlake-ui/datastation/config.py` | Kept as standalone `BaseSettings` | Prefix `PLUGINLAKE_DASHBOARD_`; `get_settings()` cached; image bundles the core registry module |
 | `StationConfig` | `deploy/config.py` | Stays, file model of `pluginlake.toml` | `extra="forbid"` on the file and every section |
 | `StationSettings` | `deploy/config.py` | Stays | `[station]` section model, not a settings class |
 | `NodeSettings` | `deploy/config.py` | Stays | `[node]` section model |
 | `MonitoringSettings` | `deploy/config.py` | Stays | `[monitoring]` section model |
 | `ProjectSpec` | `deploy/config.py` | Stays | Section model |
 | `InitConfig`, `SecretSpec` | `deploy/config.py` | Stay | File model of `secrets.toml` |
-| `ImportSpec`, `ProjectManifest` | `plugins/manifest.py` | Stay | Models of a project's manifest, not settings |
-| `ImageLock` | `deploy/images.py` (open hardening branch) | Stays | File model of `images.json`; its digests are locked values |
+| `ImportSpec` and its `CodeLocationSpec`, `RouterSpec`, `ConnectorSpec`, `SettingsSpec` subclasses; `ProjectManifest` | `plugins/manifest.py` | Kept | Project manifest models, not runtime settings |
 
 ## Proof of concept
 
@@ -266,19 +274,7 @@ DuckLake follows this structure on the settings branch:
 - Tests cover a secret file, environment over secret file, the error for missing values, `.env` keys of other components, and an unknown key with the component's prefix.
 - Verified against a real PostgreSQL with only a secret file for the password: the IO manager path created a table and the API returned it through the catalog endpoints.
 
-## Rules for `AGENTS.md`
-
-To replace the current "Configuration" section:
-
-- Every component has one settings class, a subclass of `ComponentSettings` with `model_config = component_config("<component>")`, in the `config.py` of the package that owns it.
-- Core environment variables are `PLUGINLAKE_<COMPONENT>_<FIELD>`; projects use their manifest's `config_prefix` unchanged.
-- Use `BaseSettings` only for settings read from the environment, `.env` or secret files. Use `BaseModel` for files, sections and fixed values; a `BaseModel` never reads the environment.
-- Load settings once at process start with `.load()` and pass them on (app state and `Depends`, Dagster resources, function arguments). Never create settings in a handler, asset, page or at module level.
-- Secret fields are `SecretStr` and come from `/run/secrets/<component>_<field>`. Never put a secret in an environment variable in compose.
-- `pluginlake.toml` is read only through `StationConfig`; settings classes do not read it.
-- A value an operator must not change is a constant or a locked field, not a normal setting.
-
 ## Open questions
 
-- Which settings are locked, per ADR (Nuts, SDC, supply chain), and should `pluginlake status` show the effective configuration including them?
+- Should any future node setting be locked under a Nuts, SDC or supply-chain ADR, and should `pluginlake status` display it?
 - Should the node folder layout (config, data, logs, secrets) from the node set-up spike change where `pluginlake.toml` and the secrets directory live, and thereby the default of `SECRETS_DIR`?

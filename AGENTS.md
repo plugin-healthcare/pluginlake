@@ -32,11 +32,13 @@ For tool-specific configuration, see `.github/copilot-instructions.md`.
 
 ## Configuration
 
-- Use Pydantic for configuration and validation. Combine plain `BaseModel` and Pydantic Settings (`pydantic-settings`) where each fits.
-- Use `BaseSettings` for config read from the environment or `.env`. Use `BaseModel` for structured data such as parsed files (e.g. `pluginlake.toml`) and nested sections.
-- Root settings are in `pluginlake/config.py`.
-- Each submodule can have its own `config.py` with a `Settings` child class.
-- Keep config in config files, not scattered through business logic.
+- `PluginlakeSettings` in `pluginlake/config.py` owns process-wide settings. A core component defines its own `ComponentSettings` in its `config.py` with `component_config("<component>")`. Projects keep their manifest's `config_prefix`.
+- Load only the settings a process needs, once at its entry point with `.load()`. Pass them through app state, dependencies, resources or arguments. Do not create settings at module scope, in handlers or assets, or as a fallback in constructors.
+- Source order is constructor arguments, environment, matching `.env` keys, mounted secret files, then defaults. Core variables use `PLUGINLAKE_<COMPONENT>_<FIELD>`; reject unknown own-prefix `.env` keys. Use `SecretStr` for secrets and mount `/run/secrets/<component>_<field>` rather than passing secret values in Compose environment variables.
+- Use plain `BaseModel` for files and sections, never to read environment variables or construct runtime settings. The CLI and setup parse `pluginlake.toml` through `StationConfig`; runtime settings do not read it. Reject unknown keys in operator-edited station TOML.
+- The standalone Dagster launcher and dashboard use local settings classes; the dashboard loads its settings in a cached `get_settings()`. Keep upstream Dagster and OpenLineage names where required.
+- Use a constant for a fixed value. Use `Locked[T]` with an immutable typed default only if the value must be visible as a setting. Document the decision and test every source.
+- See the [configuration spec](docs/background/configuration.md) for the class inventory, exceptions and CI checks.
 
 ## Code organization
 

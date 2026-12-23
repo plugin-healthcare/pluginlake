@@ -4,9 +4,9 @@ import logging
 import re
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated, Never, Self, TypeVar
 
-from pydantic import AfterValidator, SecretStr, ValidationError
+from pydantic import AfterValidator, BeforeValidator, Field, SecretStr, ValidationError
 from pydantic_settings import (
     BaseSettings,
     NestedSecretsSettingsSource,
@@ -82,6 +82,18 @@ ResolvedPath = Annotated[Path, AfterValidator(Path.resolve)]
 # ---------------------------------------------------------------------------
 
 _COMPONENT_NAME = re.compile(r"^[a-z][a-z0-9_]*[a-z0-9]$")
+
+_T = TypeVar("_T")
+
+
+def _reject_locked_input(_value: object) -> Never:
+    msg = "setting is locked; remove the override"
+    raise ValueError(msg)
+
+
+# A `type` statement would hide Field's validate_default and frozen flags from Pydantic.
+Locked = Annotated[_T, Field(validate_default=False, frozen=True), BeforeValidator(_reject_locked_input)]
+"""A setting with a trusted, already-typed default. Explicit input is never accepted."""
 
 
 def prefixed_settings_config(env_prefix: str, *, secrets_prefix: str | None = None) -> SettingsConfigDict:

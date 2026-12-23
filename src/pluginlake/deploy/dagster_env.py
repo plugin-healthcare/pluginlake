@@ -114,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.ensure_db:
         ensure_dagster_database(settings)
 
-    os.execvpe(args.command[0], args.command, dagster_environ(settings, os.environ))  # noqa: S606
+    os.execvpe(args.command[0], args.command, dagster_environ(settings, os.environ))  # noqa: S606, TID251 (inherit the child process environment)
     return 1
 
 

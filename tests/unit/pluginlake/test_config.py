@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from pluginlake.api.config import LogSettings, ServerSettings
 from pluginlake.config import (
     ComponentSettings,
+    Locked,
     LogLevel,
     PluginlakeSettings,
     SettingsLoadError,
@@ -208,6 +209,40 @@ class _ExampleSettings(ComponentSettings):
     model_config = component_config("example")
 
     url: str = "http://example"
+
+
+class _LockedExampleSettings(_ExampleSettings):
+    revision: Locked[int] = 1
+
+
+def test_locked_setting_keeps_default_and_allows_other_overrides(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PLUGINLAKE_EXAMPLE_REVISION", raising=False)
+    settings = _LockedExampleSettings(url="http://override", _secrets_dir=tmp_path)
+    assert settings.model_dump() == {"revision": 1, "url": "http://override"}
+    with pytest.raises(ValidationError, match="Field is frozen"):
+        settings.revision = 2  # ty: ignore[invalid-assignment] (exercise the runtime lock)
+
+
+def test_locked_setting_rejects_even_its_default_as_an_argument():
+    with pytest.raises(ValidationError, match=r"(?s)revision.*setting is locked"):
+        _LockedExampleSettings(revision=1)
+
+
+@pytest.mark.parametrize("source", ["env", "dotenv", "secret"])
+def test_load_names_locked_setting_from_each_source(source, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    key = "PLUGINLAKE_EXAMPLE_REVISION"
+    monkeypatch.delenv(key, raising=False)
+    monkeypatch.setitem(_LockedExampleSettings.model_config, "secrets_dir", tmp_path)
+    if source == "env":
+        monkeypatch.setenv(key, "2")
+    elif source == "dotenv":
+        (tmp_path / ".env").write_text(f"{key}=2\n")
+    else:
+        (tmp_path / "example_revision").write_text("2\n")
+    with pytest.raises(SettingsLoadError, match=f"{key}: .*setting is locked"):
+        _LockedExampleSettings.load()
 
 
 def test_component_settings_skip_other_components_in_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
