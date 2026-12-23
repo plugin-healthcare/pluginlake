@@ -116,7 +116,8 @@ No module-level instance, no instance created inside a request handler, asset or
 | Dagster code server and runs | The resource or IO manager factory | Resource attributes, constructor arguments |
 | Dashboards (Streamlit) | `get_settings()` decorated with `st.cache_resource` | Called inside functions, never at module level |
 | CLI command (Typer) | The command function | Arguments to the functions it calls |
-| One-shot scripts (`bootstrap`, `groups_hook`, `init_databases`) | `main()` | Arguments |
+| Groups webhook | `main()` | `create_app(settings)`; the listener uses the same settings |
+| One-shot scripts (`bootstrap`, `init_databases`) | `main()` | Arguments |
 
 `ComponentSettings.load()` builds the instance and turns a `ValidationError` into a `SettingsLoadError` that names the environment variable or the secret file to set:
 
@@ -198,10 +199,10 @@ Classification of the values found in the review:
 
 | Value | Now | Destination |
 | --- | --- | --- |
-| Applications behind the proxy: name, upstream URL, role, browser or API, own cookies (`deploy/routes.py`) | Five constants plus copies in `BootstrapSettings.protected_subdomains` and `DashboardSettings.apps` | One constant `APPLICATIONS`, a tuple of frozen `Application` models in `pluginlake/deploy/applications.py`. Bootstrap and routes import it; setup renders the dashboard's list into its environment, because the dashboard image cannot import pluginlake |
+| Applications behind the proxy: name, upstream URL, role, browser or API, own cookies | Bootstrap and routes use `APPLICATIONS`, a tuple of frozen `Application` models in `pluginlake/deploy/applications.py` | The dashboard migration will put this registry in a small shared package so the dashboard can import it without installing pluginlake |
 | Identity headers, session cookie name and parts (`deploy/routes.py`) | Constants | Stay constants, next to `APPLICATIONS` |
 | File and folder names below the node folder (`deploy/setup.py`: `compose.env`, `tls/`, `traefik/routes.yaml`, `.setup.lock`) | Constants | Stay constants; they are the layout contract with the compose file. Moved to one `layout` module when the node folder layout is settled |
-| Paths inside containers (`/ca`, `/tls`, `/opt/projects`, `/bootstrap/...`) | Constants and `BootstrapSettings` defaults | Constants; the bootstrap paths stop being fields |
+| Paths inside containers (`/ca`, `/tls`, `/opt/projects`, `/bootstrap/...`) | Constants | Stay constants; they match the Compose mounts, not operator settings |
 | `ducklake` catalog alias and default schema `main` (`io_manager.py`) | Constants | Stay constants |
 | Hosts, ports and timeout in `utils/devenv.py` | Constants | Settings of the development environment, read by the dev tooling only |
 | Default path of `pluginlake.toml` (`cli/main.py`) | Constant | A CLI option with a default and an environment variable (`PLUGINLAKE_CONFIG`) |
@@ -242,11 +243,11 @@ API request and response models are not configuration and are left out.
 | `DagsterSettings` (new) | `core/config.py` | New, component `dagster` | Dagster webserver URL, used by the ingest and assets routers |
 | `MetricsSettings` | `api/config.py` | Stays as component `metrics` | |
 | `LineageSettings` | `core/lineage/config.py` | Stays as component `lineage` | Keeps the `OPENLINEAGE_*` aliases |
-| `BootstrapSettings` | `deploy/config_bootstrap.py` | Stays as component `bootstrap`, moves to `deploy/config.py` | File paths become constants; `protected_subdomains` comes from `APPLICATIONS` |
-| `GroupsHookSettings` | `deploy/groups_hook.py` | Stays as component `groups_hook`, moves to `deploy/config.py` | |
+| `BootstrapSettings` | `deploy/config.py` | Migrated to component `bootstrap` | Hosts and roles come from `APPLICATIONS`; mounted paths are not settings |
+| `GroupsHookSettings` | `deploy/config.py` | Migrated to component `groups_hook` | Listener and signature tolerance are settings; the hook reads its mounted key and project ID on each request |
 | `DagsterPostgresSettings` | `deploy/dagster_env.py` | Stays, self-contained | Exception: no pluginlake imports |
 | `ProjectSettings` | `plugins/base.py` | Stays, becomes a `ComponentSettings` | Prefix `PLUGINLAKE_PROJECT_<PROJECT>_` |
-| `DashboardSettings` | `pluginlake-ui/datastation/config.py` | Stays as component `dashboard` | Prefix `PLUGINLAKE_DASHBOARD_`; `get_settings()` cached; `apps` rendered by setup from `APPLICATIONS` |
+| `DashboardSettings` | `pluginlake-ui/datastation/config.py` | Stays as component `dashboard` | Prefix `PLUGINLAKE_DASHBOARD_`; `get_settings()` cached; application metadata will come from the shared registry package |
 | `StationConfig` | `deploy/config.py` | Stays, file model of `pluginlake.toml` | `extra="forbid"` on the file and every section |
 | `StationSettings` | `deploy/config.py` | Stays, renamed `StationSection` | Section model, not a settings class |
 | `NodeSettings` | `deploy/config.py` | Stays, renamed `NodeSection` | Section model |
@@ -283,5 +284,4 @@ To replace the current "Configuration" section:
 
 - Which settings are locked, per ADR (Nuts, SDC, supply chain), and should `pluginlake status` show the effective configuration including them?
 - Should the node folder layout (config, data, logs, secrets) from the node set-up spike change where `pluginlake.toml` and the secrets directory live, and thereby the default of `SECRETS_DIR`?
-- Should the dashboard image install a small shared package with `APPLICATIONS`, instead of receiving the list from setup?
 - Is renaming the section models worth the churn in `pluginlake.toml` documentation, given that the TOML keys themselves do not change?

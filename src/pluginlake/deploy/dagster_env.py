@@ -41,7 +41,7 @@ class DagsterPostgresSettings(BaseSettings):
 
     Uses the variables ``config/dagster/dagster.yaml`` reads (``DAGSTER_PG_*``).
     In compose the password is the Docker secret ``/run/secrets/dagster_pg_password``;
-    the secrets directory is only used when it exists, like ``pluginlake.config.secrets_dir``.
+    the directory is only used when it exists. The launcher also runs without pluginlake installed.
     """
 
     model_config = SettingsConfigDict(

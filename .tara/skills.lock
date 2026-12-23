@@ -1,0 +1,56 @@
+{
+  "attach-db": {
+    "commit": "44dfbbb414e54187964a2212eae28495f6ae21d9",
+    "path": "skills/attach-db",
+    "ref": "main",
+    "repo": "https://github.com/duckdb/duckdb-skills"
+  },
+  "convert-file": {
+    "commit": "44dfbbb414e54187964a2212eae28495f6ae21d9",
+    "path": "skills/convert-file",
+    "ref": "main",
+    "repo": "https://github.com/duckdb/duckdb-skills"
+  },
+  "developing-with-streamlit": {
+    "commit": "c69a265613f17cdd69d42e6f67b704214178fae5",
+    "path": "developing-with-streamlit",
+    "ref": "main",
+    "repo": "https://github.com/streamlit/agent-skills"
+  },
+  "duckdb-docs": {
+    "commit": "44dfbbb414e54187964a2212eae28495f6ae21d9",
+    "path": "skills/duckdb-docs",
+    "ref": "main",
+    "repo": "https://github.com/duckdb/duckdb-skills"
+  },
+  "install-duckdb": {
+    "commit": "44dfbbb414e54187964a2212eae28495f6ae21d9",
+    "path": "skills/install-duckdb",
+    "ref": "main",
+    "repo": "https://github.com/duckdb/duckdb-skills"
+  },
+  "query": {
+    "commit": "44dfbbb414e54187964a2212eae28495f6ae21d9",
+    "path": "skills/query",
+    "ref": "main",
+    "repo": "https://github.com/duckdb/duckdb-skills"
+  },
+  "read-file": {
+    "commit": "44dfbbb414e54187964a2212eae28495f6ae21d9",
+    "path": "skills/read-file",
+    "ref": "main",
+    "repo": "https://github.com/duckdb/duckdb-skills"
+  },
+  "s3-explore": {
+    "commit": "44dfbbb414e54187964a2212eae28495f6ae21d9",
+    "path": "skills/s3-explore",
+    "ref": "main",
+    "repo": "https://github.com/duckdb/duckdb-skills"
+  },
+  "spatial": {
+    "commit": "44dfbbb414e54187964a2212eae28495f6ae21d9",
+    "path": "skills/spatial",
+    "ref": "main",
+    "repo": "https://github.com/duckdb/duckdb-skills"
+  }
+}
