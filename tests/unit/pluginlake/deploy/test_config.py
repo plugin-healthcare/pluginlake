@@ -1,10 +1,33 @@
-"""Tests for the station deployment config (``pluginlake.toml``)."""
+"""Tests for station deployment configuration."""
 
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
-from pluginlake.deploy.config import MonitoringSettings, ProjectSpec, StationConfig, load_station_config
+from pluginlake.config import SettingsLoadError
+from pluginlake.deploy.config import (
+    BootstrapSettings,
+    GroupsHookSettings,
+    MonitoringSettings,
+    ProjectSpec,
+    StationConfig,
+    load_station_config,
+)
+
+
+@pytest.mark.parametrize(
+    ("settings", "obsolete_key"),
+    [
+        (BootstrapSettings, "PLUGINLAKE_BOOTSTRAP_PROTECTED_SUBDOMAINS"),
+        (GroupsHookSettings, "PLUGINLAKE_GROUPS_HOOK_SIGNING_KEY_FILE"),
+    ],
+)
+def test_dotenv_cannot_override_edge_contracts(tmp_path, monkeypatch, settings, obsolete_key):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text(f"{obsolete_key}=unused\n", encoding="utf-8")
+    with pytest.raises(SettingsLoadError, match=obsolete_key):
+        settings.load()
 
 
 def test_local_project_install_spec():
@@ -64,6 +87,24 @@ def test_load_station_config(tmp_path: Path):
 def test_load_missing_config_raises(tmp_path: Path):
     with pytest.raises(FileNotFoundError):
         load_station_config(tmp_path / "nope.toml")
+
+
+@pytest.mark.parametrize(
+    ("toml", "location"),
+    [
+        ("[stations]", ("stations",)),
+        ("[station]\ndashbord = true", ("station", "dashbord")),
+        ('[node]\ndomian = "lake.test"', ("node", "domian")),
+        ("[monitoring]\nenable = true", ("monitoring", "enable")),
+        ('[[projects]]\nname = "demo"\npath = "../demo"\nbranch = "main"', ("projects", 0, "branch")),
+    ],
+)
+def test_unknown_station_config_keys_are_rejected(tmp_path, toml, location):
+    path = tmp_path / "pluginlake.toml"
+    path.write_text(toml, encoding="utf-8")
+    with pytest.raises(ValidationError) as error:
+        load_station_config(path)
+    assert [(e["loc"], e["type"]) for e in error.value.errors()] == [(location, "extra_forbidden")]
 
 
 def test_monitoring_defaults_off():

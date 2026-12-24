@@ -48,6 +48,11 @@ path = "../pluginlake-ehds-demo"
 
 Exactly one of `path` or `source` must be set per project. See `src/pluginlake/deploy/config.py` for the full schema.
 The `[monitoring]` section is optional and described in the [monitoring guide](monitoring.md).
+Unknown keys or sections are errors, including keys in `[[projects]]`. `pluginlake up` validates before invoking Compose, and `pluginlake setup` validates before writing node files.
+
+To select another station file, run `pluginlake up --config path/to/station.toml` or `pluginlake setup --config path/to/station.toml`.
+Without `--config`, both commands use `PLUGINLAKE_CONFIG` from the environment, then from `.env` in the working directory, then `./pluginlake.toml`.
+Local project paths are relative to the selected TOML file. For the production `just setup` and `just up` recipes, set `PLUGINLAKE_CONFIG` to the host path to mount.
 
 ## Bring the station up
 
@@ -93,5 +98,9 @@ Scaffold a conformant project package, implement its assets and routers, then ad
 ```bash
 uv run pluginlake init my-project
 ```
+
+The generated settings class and manifest use `MY_PROJECT_` by default. To keep an existing prefix, pass it unchanged to `project_settings_config()` and set the manifest's `config_prefix` to the same string.
+For example, with `OMOP_`, a `password: SecretStr` field reads `OMOP_PASSWORD` or the mounted file `/run/secrets/omop_password`.
+Call `Settings.load()` at the project entry point and pass the instance to its consumers. Run `pluginlake verify` with the project's required configuration available; it checks the prefix and loads the settings.
 
 Add a `[[projects]]` entry pointing at the new checkout (or its pinned source) and run `pluginlake up` again. The `pluginlake-ehds-demo` repository is a complete worked example of a project package.

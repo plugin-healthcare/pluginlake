@@ -1,19 +1,23 @@
 """Tests for pluginlake.config."""
 
 import logging
+import traceback
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
+from pydantic import ValidationError, field_validator
 
+from pluginlake.api.config import LogSettings, ServerSettings
 from pluginlake.config import (
+    ComponentSettings,
+    Locked,
     LogLevel,
-    ServerSettings,
-    Settings,
+    PluginlakeSettings,
+    SettingsLoadError,
     StorageLayer,
-    StorageSettings,
-    secrets_dir,
+    component_config,
 )
+from pluginlake.core.config import StorageSettings
 
 
 def test_defaults(settings):
@@ -23,24 +27,24 @@ def test_defaults(settings):
 
 
 def test_debug_overrides_log_level():
-    s = Settings(debug=True, log_level=LogLevel.WARNING)
+    s = PluginlakeSettings(debug=True, log_level=LogLevel.WARNING)
     assert s.effective_log_level == logging.DEBUG
 
 
 def test_verbose_overrides_log_level():
-    s = Settings(verbose=True, log_level=LogLevel.WARNING)
+    s = PluginlakeSettings(verbose=True, log_level=LogLevel.WARNING)
     assert s.effective_log_level == logging.DEBUG
 
 
 def test_effective_log_level():
-    s = Settings(log_level=LogLevel.ERROR)
+    s = PluginlakeSettings(log_level=LogLevel.ERROR)
     assert s.effective_log_level == logging.ERROR
 
 
 def test_from_env(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("PLUGINLAKE_LOG_LEVEL", "WARNING")
     monkeypatch.setenv("PLUGINLAKE_DEBUG", "true")
-    s = Settings()
+    s = PluginlakeSettings.load()
     assert s.log_level == LogLevel.WARNING
     assert s.debug is True
 
@@ -132,21 +136,16 @@ def test_server_settings_from_env(monkeypatch: pytest.MonkeyPatch):
     assert s.port == 9090
 
 
-def test_secrets_dir_is_none_without_run_secrets(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    monkeypatch.setattr("pluginlake.config.SECRETS_DIR", tmp_path / "missing")
-    assert secrets_dir() is None
-
-
 def test_all_default_configs_load():
     """All settings classes with only optional fields instantiate without error."""
-    Settings()
+    PluginlakeSettings.load()
     StorageSettings()
     ServerSettings()
 
 
 def test_invalid_log_level_gives_clear_error():
     with pytest.raises(ValidationError, match="log_level"):
-        Settings(log_level="NONEXISTENT")  # type: ignore[invalid-argument-type]
+        PluginlakeSettings(log_level="NONEXISTENT")  # type: ignore[invalid-argument-type]
 
 
 def test_invalid_storage_backend_gives_clear_error():
@@ -177,8 +176,6 @@ def test_storage_layers_writable_via_get_layer_path(tmp_path: Path):
 # LogSettings
 # ---------------------------------------------------------------------------
 
-from pluginlake.config import LogSettings  # noqa: E402
-
 
 def test_log_settings_defaults():
     s = LogSettings()
@@ -199,6 +196,84 @@ def test_log_settings_ensure_directories(tmp_path: Path):
 
 
 def test_log_settings_from_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    monkeypatch.setenv("PLUGINLAKE_LOG_BASE_DIR", str(tmp_path / "custom"))
+    monkeypatch.setenv("PLUGINLAKE_LOGS_BASE_DIR", str(tmp_path / "custom"))
     s = LogSettings()
     assert s.base_dir == tmp_path / "custom"
+
+
+# ---------------------------------------------------------------------------
+# ComponentSettings
+# ---------------------------------------------------------------------------
+
+
+class _ExampleSettings(ComponentSettings):
+    model_config = component_config("example")
+
+    url: str = "http://example"
+
+
+class _LockedExampleSettings(_ExampleSettings):
+    revision: Locked[int] = 1
+
+
+def test_locked_setting_keeps_default_and_allows_other_overrides(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PLUGINLAKE_EXAMPLE_REVISION", raising=False)
+    settings = _LockedExampleSettings(url="http://override", _secrets_dir=tmp_path)
+    assert settings.model_dump() == {"revision": 1, "url": "http://override"}
+    with pytest.raises(ValidationError, match="Field is frozen"):
+        settings.revision = 2  # ty: ignore[invalid-assignment] (exercise the runtime lock)
+
+
+def test_locked_setting_rejects_even_its_default_as_an_argument():
+    with pytest.raises(ValidationError, match=r"(?s)revision.*setting is locked"):
+        _LockedExampleSettings(revision=1)
+
+
+@pytest.mark.parametrize("source", ["env", "dotenv", "secret"])
+def test_load_names_locked_setting_from_each_source(source, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    key = "PLUGINLAKE_EXAMPLE_REVISION"
+    monkeypatch.delenv(key, raising=False)
+    monkeypatch.setitem(_LockedExampleSettings.model_config, "secrets_dir", tmp_path)
+    if source == "env":
+        monkeypatch.setenv(key, "2")
+    elif source == "dotenv":
+        (tmp_path / ".env").write_text(f"{key}=2\n")
+    else:
+        (tmp_path / "example_revision").write_text("2\n")
+    with pytest.raises(SettingsLoadError, match=f"{key}: .*setting is locked"):
+        _LockedExampleSettings.load()
+
+
+def test_component_settings_skip_other_components_in_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("PLUGINLAKE_EXAMPLE_URL=http://dotenv\nPLUGINLAKE_SERVER_PORT=1\n", encoding="utf-8")
+    assert _ExampleSettings.load().url == "http://dotenv"
+
+
+def test_component_settings_reject_unknown_own_key_in_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("PLUGINLAKE_EXAMPLE_ULR=private-test-value\n", encoding="utf-8")
+    with pytest.raises(SettingsLoadError, match="PLUGINLAKE_EXAMPLE_ULR") as error:
+        _ExampleSettings.load()
+    assert "private-test-value" not in "".join(traceback.format_exception(error.value))
+
+
+def test_settings_traceback_omits_validator_supplied_values(monkeypatch):
+    class ValidatedSettings(_ExampleSettings):
+        @field_validator("url")
+        @classmethod
+        def validate_url(cls, value: str) -> str:
+            msg = f"Invalid address: {value}"
+            raise ValueError(msg)
+
+    monkeypatch.setenv("PLUGINLAKE_EXAMPLE_URL", "private-test-value")
+    with pytest.raises(SettingsLoadError, match="PLUGINLAKE_EXAMPLE_URL: Invalid value") as error:
+        ValidatedSettings.load()
+    assert "private-test-value" not in "".join(traceback.format_exception(error.value))
+
+
+def test_component_config_rejects_invalid_name():
+    with pytest.raises(ValueError, match="invalid component name"):
+        component_config("Duck-Lake")

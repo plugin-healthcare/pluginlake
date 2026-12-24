@@ -61,6 +61,7 @@ dev = [
     "dagster-dg-cli>=1.12.14",
     "httpx2>=2.13.1",
     "pre-commit>=4.5.1",
+    "tara",
     { include-group = "lint" },
     { include-group = "test" },
     { include-group = "docs" },
@@ -71,6 +72,7 @@ lint = [
     "ty>=0.0.15",
 ]
 test = [
+    { include-group = "dashboard" },
     "pytest>=9.0.3",
     "pytest-cov>=6.0.0",
 ]
@@ -139,10 +141,15 @@ known-first-party = ["pluginlake"]
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
 
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"os.environ".msg = "Read runtime configuration through the owning settings class."
+"os.getenv".msg = "Read runtime configuration through the owning settings class."
+
 [tool.ruff.lint.flake8-type-checking]
 strict = true
 
 [tool.ruff.lint.per-file-ignores]
+"!src/**/*.py" = ["TID251"]  # These configuration boundaries apply to shipped Python code.
 "tests/**/*.py" = [
     "S101",    # Use of assert
     "S608",    # SQL injection — test assertions use f-strings with constants
@@ -230,6 +237,7 @@ exclude = [
 
 [tool.ty.environment]
 python-version = "3.13"
+extra-paths = ["src/pluginlake-ui/datastation"]  # Streamlit adds the entry point's directory at runtime.
 
 [tool.ty.rules]
 unused-ignore-comment = "warn"
@@ -249,3 +257,6 @@ disable = [
 
 [tool.rumdl.per-file-ignores]
 "docs/background/federated-infrastructure.md" = ["MD057"] # links to docs/papers and epics-analytics.md that do not exist
+
+[tool.uv.sources]
+tara = { git = "https://github.com/plugin-healthcare/tara.git" }

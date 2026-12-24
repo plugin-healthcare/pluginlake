@@ -1,0 +1,44 @@
+[skills.attach-db]
+repo = "https://github.com/duckdb/duckdb-skills"
+path = "skills/attach-db"
+ref = "main"
+
+[skills.convert-file]
+repo = "https://github.com/duckdb/duckdb-skills"
+path = "skills/convert-file"
+ref = "main"
+
+[skills.developing-with-streamlit]
+repo = "https://github.com/streamlit/agent-skills"
+path = "developing-with-streamlit"
+ref = "main"
+
+[skills.duckdb-docs]
+repo = "https://github.com/duckdb/duckdb-skills"
+path = "skills/duckdb-docs"
+ref = "main"
+
+[skills.install-duckdb]
+repo = "https://github.com/duckdb/duckdb-skills"
+path = "skills/install-duckdb"
+ref = "main"
+
+[skills.query]
+repo = "https://github.com/duckdb/duckdb-skills"
+path = "skills/query"
+ref = "main"
+
+[skills.read-file]
+repo = "https://github.com/duckdb/duckdb-skills"
+path = "skills/read-file"
+ref = "main"
+
+[skills.s3-explore]
+repo = "https://github.com/duckdb/duckdb-skills"
+path = "skills/s3-explore"
+ref = "main"
+
+[skills.spatial]
+repo = "https://github.com/duckdb/duckdb-skills"
+path = "skills/spatial"
+ref = "main"

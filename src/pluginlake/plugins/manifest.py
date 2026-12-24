@@ -70,7 +70,7 @@ class ConnectorSpec(ImportSpec):
 class SettingsSpec(ImportSpec):
     """The project's Pydantic Settings class.
 
-    Must resolve to a :class:`pluginlake.plugins.base.ProjectSettings` subclass.
+    Must resolve to a :class:`pluginlake.config.ComponentSettings` subclass with the manifest's prefix.
     ``attribute`` defaults to ``Settings``.
     """
 
@@ -91,7 +91,7 @@ class ProjectManifest(BaseModel):
             asset URNs. Lowercase, digits and hyphens only.
         catalog: DuckLake catalog the project owns (one catalog per project).
         namespace: Asset-URN namespace for the project's datasets.
-        config_prefix: Environment-variable prefix for the project's settings.
+        config_prefix: Project-chosen environment prefix, matching its settings class's ``env_prefix``.
         requires_core: PEP 440 specifier for the core versions this project
             supports (for example ``">=0.1.0,<0.2.0"``).
         code_locations: Dagster code locations the project contributes.

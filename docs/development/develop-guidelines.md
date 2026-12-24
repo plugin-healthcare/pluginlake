@@ -13,27 +13,28 @@ This guide provides information on how we develop and maintain pluginlake. It co
 
 ### Configuration
 
-- Use **Pydantic Settings** (`pydantic-settings`) for all configuration management.
-- Load configuration from environment variables with sensible defaults.
-- Validate configuration at startup, not at runtime.
-- **Modular settings** Each submodule can define its own `Settings` child class. This keeps configuration scoped and composable:
+- Use `ComponentSettings` for runtime settings in core. Load them once at the process entry point and pass them to the code that needs them.
+- Use `BaseModel` for files and sections. Only the CLI and setup read the station TOML through `StationConfig`.
+- See the [configuration design spec](../background/configuration.md) for source precedence, file secrets, project prefixes and standalone images.
 
 ```python
-# pluginlake/config.py (root settings)
-from pydantic_settings import BaseSettings
+# pluginlake/core/config.py
+from pydantic import SecretStr
 
-class Settings(BaseSettings):
-    debug: bool = False
-    log_level: str = "INFO"
+from pluginlake.config import ComponentSettings, component_config
 
-# pluginlake/core/config.py (submodule settings)
-from pydantic_settings import BaseSettings, SettingsConfigDict
 
-class DuckLakeSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="DUCKLAKE_")
+class DuckLakeSettings(ComponentSettings):
+    """Reads PLUGINLAKE_DUCKLAKE_* and the secret file /run/secrets/ducklake_pg_password."""
+
+    model_config = component_config("ducklake")
 
     pg_host: str
-    pg_user: str
+    pg_password: SecretStr
+
+
+# In the process entry point, not at module scope:
+# settings = DuckLakeSettings.load()
 ```
 
 ### Modularity

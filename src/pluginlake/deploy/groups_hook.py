@@ -13,32 +13,19 @@ import hashlib
 import hmac
 import json
 import time
-from pathlib import Path
 from typing import Annotated
 
 import uvicorn
 from fastapi import FastAPI, Header, HTTPException, Request
-from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from pluginlake.deploy.config import BOOTSTRAP_DIR, HOOK_KEY_FILENAME, PROJECT_ID_FILENAME, GroupsHookSettings
 from pluginlake.utils.logger import get_logger, setup_logging
 
 logger = get_logger(__name__)
 
-
-class GroupsHookSettings(BaseSettings):
-    """Settings for ``python -m pluginlake.deploy.groups_hook``.
-
-    All settings can be overridden via environment variables prefixed with
-    ``PLUGINLAKE_GROUPS_HOOK_``.
-    """
-
-    model_config = SettingsConfigDict(env_prefix="PLUGINLAKE_GROUPS_HOOK_", extra="ignore")
-
-    host: str = "0.0.0.0"  # noqa: S104  # reachable on the internal edge network only
-    port: int = 8000
-    signing_key_file: Path = Path("/bootstrap/groups-hook.key")
-    project_id_file: Path = Path("/bootstrap/project-id")
-    tolerance_seconds: int = 300
+# Only the producer's hook subdirectory is mounted in this container.
+HOOK_KEY_FILE = BOOTSTRAP_DIR / HOOK_KEY_FILENAME
+PROJECT_ID_FILE = BOOTSTRAP_DIR / PROJECT_ID_FILENAME
 
 
 def parse_signature(header: str) -> tuple[int, str] | None:
@@ -82,9 +69,9 @@ def create_app(settings: GroupsHookSettings) -> FastAPI:
 
     @app.post("/groups")
     async def groups(request: Request, zitadel_signature: Annotated[str, Header()] = "") -> dict:
-        if not settings.signing_key_file.is_file() or not (key := settings.signing_key_file.read_text().strip()):
+        if not HOOK_KEY_FILE.is_file() or not (key := HOOK_KEY_FILE.read_text().strip()):
             raise HTTPException(status_code=503, detail="signing key not available")
-        if not settings.project_id_file.is_file() or not (project_id := settings.project_id_file.read_text().strip()):
+        if not PROJECT_ID_FILE.is_file() or not (project_id := PROJECT_ID_FILE.read_text().strip()):
             raise HTTPException(status_code=503, detail="project id not available")
         body = await request.body()
         if not verify_signature(body, zitadel_signature, key, settings.tolerance_seconds):
@@ -104,7 +91,7 @@ def create_app(settings: GroupsHookSettings) -> FastAPI:
 def main() -> None:
     """Entry point of the ``zitadel-groups-hook`` container."""
     setup_logging()
-    settings = GroupsHookSettings()
+    settings = GroupsHookSettings.load()
     uvicorn.run(create_app(settings), host=settings.host, port=settings.port, log_config=None)
 
 

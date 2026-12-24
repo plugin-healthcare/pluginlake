@@ -22,11 +22,17 @@ from pathlib import Path
 
 import httpx
 
-from pluginlake.deploy.config_bootstrap import BootstrapSettings
+from pluginlake.deploy.config import BOOTSTRAP_DIR, HOOK_KEY_FILENAME, PROJECT_ID_FILENAME, BootstrapSettings
 from pluginlake.utils.logger import get_logger, setup_logging
 from pluginlake.utils.secrets import replace_secret
 
 logger = get_logger(__name__)
+
+ADMIN_PAT_FILE = BOOTSTRAP_DIR / "admin/admin.pat"
+ADMIN_GRANTED_FILE = BOOTSTRAP_DIR / "admin/admin-granted"
+PROXY_CONFIG_FILE = BOOTSTRAP_DIR / "proxy/oauth2-proxy.cfg"
+HOOK_KEY_FILE = BOOTSTRAP_DIR / "hook" / HOOK_KEY_FILENAME
+PROJECT_ID_FILE = BOOTSTRAP_DIR / "hook" / PROJECT_ID_FILENAME
 
 _API = "/management/v1"
 _ACTIONS = "/v2/actions"
@@ -323,14 +329,14 @@ class ZitadelBootstrap:
         """Find the call target that adds the ``groups`` claim, or create it when missing.
 
         The target is created with ``interruptOnError`` so that Zitadel refuses to issue a token
-        when the webhook fails. The signing key is written to ``groups_hook_key_file`` for the
+        when the webhook fails. The signing key is written to the shared hook directory for the
         webhook service.
 
         Returns:
             The id of the target.
         """
         endpoint = self.settings.groups_hook_url
-        key_file = self.settings.groups_hook_key_file
+        key_file = HOOK_KEY_FILE
         search = {"filters": [{"targetNameFilter": {"targetName": _GROUPS_TARGET}}]}
         response = self.client.post(f"{_ACTIONS}/targets/search", json=search)
         response.raise_for_status()
@@ -410,7 +416,7 @@ class ZitadelBootstrap:
         )
         grants.raise_for_status()
         existing = grants.json().get("result")
-        marker = self.settings.admin_granted_file
+        marker = ADMIN_GRANTED_FILE
         if existing:
             marker.touch()
             missing = [role for role in new_roles if role not in existing[0].get("roleKeys", [])]
@@ -483,9 +489,8 @@ class ZitadelBootstrap:
 
     def run(self) -> None:
         """Provision the OIDC app and write the oauth2-proxy config."""
-        settings = self.settings
         project_id = self.ensure_project()
-        settings.project_id_file.write_text(project_id, encoding="utf-8")
+        PROJECT_ID_FILE.write_text(project_id, encoding="utf-8")
         app_id, client_id, client_secret = self.ensure_app(project_id)
         self.sync_app_config(project_id, app_id)
         self.ensure_session_max_age()
@@ -495,17 +500,17 @@ class ZitadelBootstrap:
         self.ensure_groups_executions(self.ensure_groups_target())
         self.grant_admin_roles(project_id, new_roles)
 
-        existing = read_proxy_config(settings.proxy_config_file)
+        existing = read_proxy_config(PROXY_CONFIG_FILE)
         cookie_secret = existing.get("cookie_secret") or secrets.token_hex(16)
         if client_secret is None:
             if existing.get("client_id") == client_id and existing.get("client_secret"):
                 client_secret = existing["client_secret"]
             else:
                 client_secret = self.new_client_secret(project_id, app_id)
-                logger.info("Generated a new client secret for %r", settings.app_name)
+                logger.info("Generated a new client secret for %r", self.settings.app_name)
 
-        if write_proxy_config(settings.proxy_config_file, client_id, client_secret, cookie_secret):
-            logger.info("Wrote %s", settings.proxy_config_file)
+        if write_proxy_config(PROXY_CONFIG_FILE, client_id, client_secret, cookie_secret):
+            logger.info("Wrote %s", PROXY_CONFIG_FILE)
 
 
 def main() -> int:
@@ -515,8 +520,8 @@ def main() -> int:
         The process exit code.
     """
     setup_logging()
-    settings = BootstrapSettings()
-    token = wait_for_file(settings.admin_pat_file, settings.wait_seconds)
+    settings = BootstrapSettings.load()
+    token = wait_for_file(ADMIN_PAT_FILE, settings.wait_seconds)
     headers = {"Authorization": f"Bearer {token}", "Host": settings.auth_host}
     with httpx.Client(base_url=settings.zitadel_url, headers=headers, timeout=30) as client:
         provisioner = ZitadelBootstrap(client, settings)

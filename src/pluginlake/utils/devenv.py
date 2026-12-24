@@ -5,11 +5,10 @@ from typing import NamedTuple
 
 import httpx
 
+from pluginlake.utils.config import DevEnvSettings
 from pluginlake.utils.logger import get_logger
 
 logger = get_logger(__name__)
-
-_TIMEOUT = 2.0
 
 
 class ServiceStatus(NamedTuple):
@@ -21,10 +20,10 @@ class ServiceStatus(NamedTuple):
     detail: str
 
 
-def _check_postgres(host: str = "localhost", port: int = 5432) -> ServiceStatus:
+def _check_postgres(host: str, port: int, timeout: float) -> ServiceStatus:
     url = f"{host}:{port}"
     try:
-        with socket.create_connection((host, port), timeout=_TIMEOUT):
+        with socket.create_connection((host, port), timeout=timeout):
             logger.debug("PostgreSQL reachable at %s", url)
             return ServiceStatus(name="PostgreSQL", url=url, ok=True, detail="Accepting connections")
     except OSError as exc:
@@ -32,9 +31,9 @@ def _check_postgres(host: str = "localhost", port: int = 5432) -> ServiceStatus:
         return ServiceStatus(name="PostgreSQL", url=url, ok=False, detail=str(exc))
 
 
-def _check_http(name: str, url: str) -> ServiceStatus:
+def _check_http(name: str, url: str, timeout: float) -> ServiceStatus:
     try:
-        resp = httpx.get(url, timeout=_TIMEOUT)
+        resp = httpx.get(url, timeout=timeout)
         resp.raise_for_status()
         logger.debug("%s reachable at %s", name, url)
         return ServiceStatus(name=name, url=url, ok=True, detail=f"HTTP {resp.status_code}")
@@ -48,8 +47,9 @@ def _check_http(name: str, url: str) -> ServiceStatus:
 
 def check_dev_services() -> list[ServiceStatus]:
     """Check PostgreSQL, Dagster, and FastAPI connectivity for the local dev stack."""
+    settings = DevEnvSettings.load()
     return [
-        _check_postgres(),
-        _check_http("Dagster", "http://localhost:3000/server_info"),
-        _check_http("FastAPI", "http://localhost:8000/health"),
+        _check_postgres(settings.postgres_host, settings.postgres_port, settings.timeout),
+        _check_http("Dagster", settings.dagster_url, settings.timeout),
+        _check_http("FastAPI", settings.api_url, settings.timeout),
     ]

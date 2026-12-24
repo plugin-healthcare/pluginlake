@@ -95,7 +95,7 @@ Multi-project generalizes this to one attach per installed project (see migratio
 
 ### 3. One project id threads through every existing naming convention
 
-A project has a single id: a kebab-case slug (for example `ehds-demo`), normalized to a valid catalog identifier (`ehds_demo`) and an env prefix (`EHDS_DEMO`).
+A project has a single id: a kebab-case slug (for example `ehds-demo`), normalized to a valid catalog identifier (`ehds_demo`). The scaffold suggests `EHDS_DEMO_` as the environment prefix; the project may declare a different one (ADR-014).
 
 | Concern | Existing convention | Project-linked form |
 |---|---|---|
@@ -106,7 +106,7 @@ A project has a single id: a kebab-case slug (for example `ehds-demo`), normaliz
 | ODRL asset URN | `urn:pluginlake:dataset:{name}` (ADR-008) | `urn:pluginlake:{project}:dataset:{layer}:{table}` |
 | DSP contract scope | per federation (ADR-008) | contract references project asset URNs |
 | Code location | `pluginlake.definitions.*` (ADR-006) | one code location per project |
-| Config | env-prefixed Settings | prefix `PLUGINLAKE_{PROJECT}_...` |
+| Config | env-prefixed Settings | the manifest's `config_prefix` |
 | Asset/operation registry | per-station YAML (ADR-008) | keyed by project |
 
 ### 4. What a project contributes

@@ -91,6 +91,7 @@ setup *args='':
         "$(realpath "{{ justfile_directory() }}")/.pluginlake/") ;;
         "$(realpath "{{ justfile_directory() }}")"/*) echo "PLUGINLAKE_HOME must be .pluginlake or outside the checkout, so no image can contain its secrets" >&2; exit 1 ;;
     esac
+    config="$(realpath -e -- "${PLUGINLAKE_CONFIG-pluginlake.toml}")"
     # Created here so docker does not create the mount source as root.
     mkdir -p "{{ home }}"
     chmod 700 "{{ home }}"
@@ -103,11 +104,11 @@ setup *args='':
         docker build --quiet -f deploy/docker/pluginlake.Dockerfile -t "$image" . > /dev/null
     fi
     domain="$(docker run --rm --user "$(id -u):$(id -g)" --network none --cap-drop ALL --read-only \
-        -v "{{ justfile_directory() }}/pluginlake.toml:/pluginlake.toml:ro" "$image" \
-        python -c 'import tomllib; print(tomllib.load(open("/pluginlake.toml", "rb")).get("node", {}).get("domain") or "")')"
+        -v "$config:/pluginlake.toml:ro" "$image" \
+        python -c 'from pathlib import Path; from pluginlake.deploy.config import load_station_config; from pluginlake.deploy.setup import require_domain; print(require_domain(load_station_config(Path("/pluginlake.toml")).node))')"
     just _local-cert "$domain"
     docker run --rm --user "$(id -u):$(id -g)" --network none --cap-drop ALL --read-only \
-        -v "{{ home }}:/pluginlake-home" -v "{{ justfile_directory() }}/pluginlake.toml:/pluginlake.toml:ro" \
+        -v "{{ home }}:/pluginlake-home" -v "$config:/pluginlake.toml:ro" \
         "$image" pluginlake setup --config /pluginlake.toml --home /pluginlake-home --host-home "{{ home }}" {{ args }}
 
 # Create the mkcert certificate for a domain below .localhost; other domains are skipped

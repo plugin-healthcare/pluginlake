@@ -1,4 +1,4 @@
-"""Station deployment configuration (``pluginlake.toml``).
+"""Runtime settings for deployment services and file models for ``pluginlake.toml`` and ``secrets.toml``.
 
 The station config is the operator-owned deployment surface. It declares node
 settings and the project packages to deploy on this data station. Each project
@@ -29,18 +29,65 @@ Example ``pluginlake.toml``::
 """
 
 import tomllib
+from datetime import timedelta
 from enum import StrEnum
 from pathlib import Path
 from string import Formatter
 
 from pydantic import BaseModel, Field, model_validator
 
+from pluginlake.config import ComponentSettings, component_config
+from pluginlake.deploy.applications import APPLICATIONS
+
 # Where local project checkouts are mounted inside the standardized images.
 CONTAINER_PROJECTS_DIR = "/opt/projects"
+BOOTSTRAP_DIR = Path("/bootstrap")
+HOOK_KEY_FILENAME = "groups-hook.key"
+PROJECT_ID_FILENAME = "project-id"
 
 
-class ProjectSpec(BaseModel):
-    """A single project to deploy on the station.
+class BootstrapSettings(ComponentSettings):
+    """Zitadel provisioning, first-admin and session settings for pluginlake-init."""
+
+    model_config = component_config("bootstrap")
+
+    domain: str = "pluginlake.localhost"
+    zitadel_url: str = "http://zitadel-api:8080"
+    admin_username: str = "admin"
+    project_name: str = "pluginlake"
+    app_name: str = "oauth2-proxy"
+    groups_hook_url: str = "http://zitadel-groups-hook:8000/groups"
+    wait_seconds: int = 180
+    session_max_age: timedelta = timedelta(hours=12)
+
+    @property
+    def auth_host(self) -> str:
+        """Public hostname of the identity provider."""
+        return f"auth.{self.domain}"
+
+    @property
+    def protected_hosts(self) -> list[str]:
+        """Public hostnames registered as OIDC redirect targets."""
+        return [self.domain, *(f"{app.name}.{self.domain}" for app in APPLICATIONS)]
+
+    @property
+    def protected_roles(self) -> list[str]:
+        """Zitadel roles required by the registered applications."""
+        return [app.role for app in APPLICATIONS]
+
+
+class GroupsHookSettings(ComponentSettings):
+    """Internal webhook listener and signature freshness window for zitadel-groups-hook."""
+
+    model_config = component_config("groups_hook")
+
+    host: str = "0.0.0.0"  # noqa: S104 (internal edge network)
+    port: int = 8000
+    tolerance_seconds: int = 300
+
+
+class ProjectSpec(BaseModel, extra="forbid"):
+    """One ``[[projects]]`` entry in the station TOML.
 
     Exactly one of ``path`` (local checkout, dev) or ``source`` (a pip/uv
     install spec, e.g. PyPI or ``git+URL@rev``) must be set.
@@ -69,8 +116,8 @@ class ProjectSpec(BaseModel):
         return self.source  # ty: ignore[invalid-return-type]
 
 
-class StationSettings(BaseModel):
-    """Node-level settings for the data station."""
+class StationSettings(BaseModel, extra="forbid"):
+    """The ``[station]`` TOML section: API endpoint and development stack options."""
 
     endpoint_url: str = Field(default="http://localhost:8000", description="Public endpoint URL of the station API.")
     dashboards: bool = Field(default=True, description="Whether to start the datastation dashboard UI.")
@@ -85,8 +132,8 @@ class StationSettings(BaseModel):
     )
 
 
-class MonitoringSettings(BaseModel):
-    """Prometheus monitoring of the station (compose profile ``monitoring``)."""
+class MonitoringSettings(BaseModel, extra="forbid"):
+    """The ``[monitoring]`` TOML section: Prometheus and exporter options."""
 
     enabled: bool = Field(default=False, description="Start Prometheus and the exporters (compose profile).")
     cadvisor: bool = Field(
@@ -113,8 +160,8 @@ class MonitoringSettings(BaseModel):
     )
 
 
-class NodeSettings(BaseModel):
-    """Production node settings that compose needs before any container starts.
+class NodeSettings(BaseModel, extra="forbid"):
+    """The ``[node]`` TOML section: production values needed before any container starts.
 
     ``pluginlake setup`` writes them to ``compose.env``. A domain below ``.localhost`` is a local node.
     """
@@ -131,7 +178,7 @@ class NodeSettings(BaseModel):
     )
 
 
-class StationConfig(BaseModel):
+class StationConfig(BaseModel, extra="forbid"):
     """Parsed ``pluginlake.toml`` station configuration."""
 
     station: StationSettings = Field(default_factory=StationSettings)

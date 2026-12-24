@@ -194,8 +194,8 @@ def run_setup(config_path: Path, home: Path, host_home: Path | None = None) -> i
     try:
         station = load_station_config(config_path)
         domain = require_domain(station.node)
-    except (FileNotFoundError, ValueError) as exc:
-        logger.error("Invalid station config: %s", exc)  # noqa: TRY400 (a traceback adds nothing)
+    except (OSError, ValueError) as exc:
+        logger.error("Invalid station config (%s): %s", config_path, exc)  # noqa: TRY400 (a traceback adds nothing)
         return 1
 
     with setup_lock(home):

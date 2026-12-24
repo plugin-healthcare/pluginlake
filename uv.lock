@@ -2055,15 +2055,20 @@ dashboard = [
 ]
 dev = [
     { name = "dagster-dg-cli" },
+    { name = "httpx" },
     { name = "httpx2" },
     { name = "marimo" },
     { name = "mkdocstrings", extra = ["python"] },
+    { name = "plotly" },
     { name = "pre-commit" },
+    { name = "pydantic-settings" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pyzmq" },
     { name = "ruff" },
     { name = "rumdl" },
+    { name = "streamlit" },
+    { name = "tara" },
     { name = "ty" },
     { name = "zensical" },
 ]
@@ -2081,8 +2086,12 @@ nb = [
     { name = "pyzmq" },
 ]
 test = [
+    { name = "httpx" },
+    { name = "plotly" },
+    { name = "pydantic-settings" },
     { name = "pytest" },
     { name = "pytest-cov" },
+    { name = "streamlit" },
 ]
 
 [package.metadata]
@@ -2126,15 +2135,20 @@ dashboard = [
 ]
 dev = [
     { name = "dagster-dg-cli", specifier = ">=1.12.14" },
+    { name = "httpx", specifier = ">=0.28.0" },
     { name = "httpx2", specifier = ">=2.13.1" },
     { name = "marimo", specifier = ">=0.23.9" },
     { name = "mkdocstrings", extras = ["python"], specifier = ">=1.0.3" },
+    { name = "plotly", specifier = ">=6.1.0" },
     { name = "pre-commit", specifier = ">=4.5.1" },
+    { name = "pydantic-settings", specifier = ">=2.14.2" },
     { name = "pytest", specifier = ">=9.0.3" },
     { name = "pytest-cov", specifier = ">=6.0.0" },
     { name = "pyzmq", specifier = ">=27.1.0" },
     { name = "ruff", specifier = ">=0.15.20" },
     { name = "rumdl", specifier = ">=0.2.78" },
+    { name = "streamlit", specifier = ">=1.66.1" },
+    { name = "tara", git = "https://github.com/plugin-healthcare/tara.git" },
     { name = "ty", specifier = ">=0.0.15" },
     { name = "zensical", specifier = ">=0.0.21" },
 ]
@@ -2152,8 +2166,12 @@ nb = [
     { name = "pyzmq", specifier = ">=27.1.0" },
 ]
 test = [
+    { name = "httpx", specifier = ">=0.28.0" },
+    { name = "plotly", specifier = ">=6.1.0" },
+    { name = "pydantic-settings", specifier = ">=2.14.2" },
     { name = "pytest", specifier = ">=9.0.3" },
     { name = "pytest-cov", specifier = ">=6.0.0" },
+    { name = "streamlit", specifier = ">=1.66.1" },
 ]
 
 [[package]]
@@ -3163,6 +3181,16 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/46/58/8c37dea7bbf769b20d58e7ace7e5edfe65b849442b00ffcdd56be88697c6/tabulate-0.10.0.tar.gz", hash = "sha256:e2cfde8f79420f6deeffdeda9aaec3b6bc5abce947655d17ac662b126e48a60d", size = 91754, upload-time = "2026-03-04T18:55:34.402Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/99/55/db07de81b5c630da5cbf5c7df646580ca26dfaefa593667fc6f2fe016d2e/tabulate-0.10.0-py3-none-any.whl", hash = "sha256:f0b0622e567335c8fabaaa659f1b33bcb6ddfe2e496071b743aa113f8774f2d3", size = 39814, upload-time = "2026-03-04T18:55:31.284Z" },
+]
+
+[[package]]
+name = "tara"
+version = "1.0.0"
+source = { git = "https://github.com/plugin-healthcare/tara.git#3ba1466385b4e1c8c6dc99e9f282fc3fd46eeb42" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "questionary" },
+    { name = "typer" },
 ]
 
 [[package]]

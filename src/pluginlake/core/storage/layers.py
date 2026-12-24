@@ -6,7 +6,8 @@ storage layers on top of a :class:`~pluginlake.core.storage.base.StorageBackend`
 
 from pathlib import Path
 
-from pluginlake.config import StorageLayer, StorageSettings
+from pluginlake.config import StorageLayer
+from pluginlake.core.config import StorageSettings
 from pluginlake.core.storage.base import StorageBackend
 from pluginlake.core.storage.local import LocalStorageBackend
 from pluginlake.utils.logger import get_logger
@@ -32,11 +33,11 @@ class StorageLayerManager:
 
     def __init__(
         self,
-        settings: StorageSettings | None = None,
+        settings: StorageSettings,
         backend: StorageBackend | None = None,
     ) -> None:
         """Initialise with storage settings and an optional backend override."""
-        self._settings = settings or StorageSettings()
+        self._settings = settings
         self._backend = backend or self._resolve_backend()
 
     # -- Public API ----------------------------------------------------------

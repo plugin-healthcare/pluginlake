@@ -2,10 +2,10 @@
 
 import pytest
 
-from pluginlake.config import Settings
+from pluginlake.config import PluginlakeSettings
 
 
 @pytest.fixture
 def settings():
     """Provide a default Settings instance."""
-    return Settings()
+    return PluginlakeSettings.load()

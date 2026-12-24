@@ -16,7 +16,7 @@ uv run pytest
 
 ## What it contributes
 
-- **Config:** `$config_prefix`-prefixed settings (`src/$package_name/config.py`).
+- **Config:** `Settings.load()` reads `$config_prefix`-prefixed values from the environment or `.env`, then mounted secret files, then field defaults. Keep the prefix in `src/$package_name/config.py` and the manifest in sync; `pluginlake verify` checks both and loads the settings.
 - **Dagster code location:** `$package_name.definitions` (ingestion assets).
 - **API routers:** mounted uniformly by the core gateway.
 - **Connectors:** framework-agnostic data connectors (`src/$package_name/connectors.py`).

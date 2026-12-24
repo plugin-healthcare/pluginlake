@@ -5,14 +5,15 @@ from urllib.parse import quote
 import streamlit as st
 
 from config import DashboardSettings
+from pluginlake.deploy.applications import APPLICATIONS
 
 
 def visible_links(settings: DashboardSettings, groups: set[str]) -> dict[str, str]:
     """Return label and URL of each web interface the user has the role for."""
     return {
-        label: f"https://{'lineage' if name == 'marquez' else name}.{settings.domain}/{'docs' if name == 'api' else ''}"
-        for name, label in {**settings.apps, "api": "API documentation"}.items()
-        if name in groups
+        app.link_label: f"https://{app.name}.{settings.domain}{app.link_path}"
+        for app in sorted(APPLICATIONS, key=lambda app: not app.browser)
+        if app.link_label and app.role in groups
     }
 
 

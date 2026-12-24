@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 import polars as pl
 from dagster import IOManager, TableColumn, TableSchema, io_manager
 
+from pluginlake.core.config import DuckLakeSettings
 from pluginlake.core.ducklake.setup import setup_ducklake
 from pluginlake.utils.logger import get_logger
 
@@ -162,10 +163,10 @@ class DuckLakeIOManager(IOManager):
 def ducklake_io_manager(_init_context: "InitResourceContext") -> DuckLakeIOManager:
     """Dagster IO manager factory that sets up DuckLake and returns an IO manager.
 
-    Calls :func:`setup_ducklake` to ensure the database exists and
-    attach the DuckLake catalog, then wraps the connection in a
-    :class:`DuckLakeIOManager`.
+    Loads the DuckLake settings once for the run, calls :func:`setup_ducklake` to
+    ensure the database exists and attach the DuckLake catalog, then wraps the
+    connection in a :class:`DuckLakeIOManager`.
 
     """
-    conn = setup_ducklake()
+    conn = setup_ducklake(DuckLakeSettings.load())
     return DuckLakeIOManager(conn)
