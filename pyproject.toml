@@ -53,7 +53,7 @@ azure = [
     "azure-storage-blob>=12.28.0",
 ]
 [build-system]
-requires = ["uv_build>=0.13.0,<0.14.0"]
+requires = ["uv_build>=0.13.17,<0.14.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
@@ -69,7 +69,7 @@ dev = [
 ]
 lint = [
     "ruff>=0.15.20",
-    "ty>=0.0.15",
+    "ty>=0.0.115",
 ]
 test = [
     { include-group = "dashboard" },
@@ -241,7 +241,7 @@ extra-paths = ["src/pluginlake-ui/datastation"]  # Streamlit adds the entry poin
 
 [tool.ty.rules]
 unused-ignore-comment = "warn"
-invalid-return-type = "error"
+invalid-explicit-return = "error"
 invalid-argument-type = "error"
 division-by-zero = "error"
 redundant-cast = "warn"

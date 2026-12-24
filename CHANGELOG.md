@@ -23,6 +23,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Refreshed Python runtime and development dependencies without changing locked major versions, including Dagster 1.13.35, FastAPI 0.168.4 and Streamlit 1.69.0.
 - Breaking: rename dashboard application variables from `DASHBOARD_*` to `PLUGINLAKE_DASHBOARD_*`. Remove `DASHBOARD_APPS` rather than renaming it: the console now uses the same application and role registry as the proxy. The Compose-only `DASHBOARD_HOST_PORT` is unchanged. The optional API key can be mounted as `/run/secrets/dashboard_api_key`.
 - Projects keep their chosen environment prefix and now use the component settings loader, including file secrets. `pluginlake verify` rejects a declared settings class whose `env_prefix` differs from the manifest's `config_prefix`, and unknown `.env` keys with the project's prefix are errors.
 - Breaking: station TOML files now reject unknown keys at the root and in `[station]`, `[node]`, `[monitoring]` and `[[projects]]`. Remove or correct keys that older versions silently ignored. `pluginlake up` and `pluginlake setup` now accept `PLUGINLAKE_CONFIG` as an alternative to `--config`; the flag takes precedence, and the default remains `./pluginlake.toml`.

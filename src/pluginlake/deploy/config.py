@@ -113,7 +113,7 @@ class ProjectSpec(BaseModel, extra="forbid"):
         """Return the ``uv pip install`` argument for this project (as seen in-container)."""
         if self.path is not None:
             return f"-e {CONTAINER_PROJECTS_DIR}/{self.path.name}"
-        return self.source  # ty: ignore[invalid-return-type]
+        return self.source  # ty: ignore[invalid-explicit-return]
 
 
 class StationSettings(BaseModel, extra="forbid"):
