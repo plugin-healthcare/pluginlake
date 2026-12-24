@@ -63,6 +63,79 @@ PLUGINLAKE_PROJECTS="my-project@git+https://github.com/org/my-project@v1.2.3"   
 Projects are installed with `--no-sources`, so their `[tool.uv.sources]` table is ignored.
 The dev Dagster container and DuckLake create their own databases on start when they do not exist yet.
 
+### Delivering a project image to a restricted station
+
+Build on a connected CI runner and deploy by digest.
+Treat a project repository as input to that build, never as an instruction for a running station to clone or install code.
+The base image supplies common startup checks; it is not a sandbox or an approval mechanism.
+A derived image can replace its entrypoint, and project code can access everything mounted into its container.
+
+1. Review the project revision and dependency lock, then build the project image with its runtime dependencies and required reference data.
+2. Exercise the final image on synthetic input under the intended station user, mounts and network policy.
+   Confirm the expected code location loads and produces its private output with no source checkout, credentials for publishing, or internet package downloads.
+3. Promote the tested image to the approved registry without rebuilding it.
+   Record its registry digest, target platform, source revision and test evidence in the deployment approval.
+4. Configure the station with the approved repository and digest using an operator-controlled deployment descriptor.
+   Give the station registry pull credentials only and retain the previous approved digest for rollback.
+
+Keep the container root filesystem read-only and mount only the input and private working paths that project requires.
+Do not mount a clinical release directory, the host Docker socket, or another project's working directory into the code location.
+Enforce egress restrictions outside the image; image provenance and startup checks cannot enforce network policy.
+The webserver and daemon need the code location's gRPC address in their `workspace.yaml`, not a copy of the project package.
+For a station restricted to a registry and Blob storage, verify that authentication and credential renewal also work within those network rules.
+
+This is an opt-in project deployment path.
+The existing `just up` still builds the core stack locally; deploying the entire stack behind a registry allowlist also requires prebuilt and mirrored images for its supporting services.
+
+#### Build and promote
+
+On a connected build host, build the named base target and a sample child from the repository root:
+
+```sh
+docker build --target project-code-location -f deploy/docker/pluginlake.Dockerfile -t pluginlake-project-base:local .
+docker build --build-arg BASE_IMAGE=pluginlake-project-base:local -t station-project:candidate examples/project-code-location/smoke-project
+```
+
+The [sample child Dockerfile](../../examples/project-code-location/smoke-project/Dockerfile) installs a project wheel in a build stage and copies the installed files into the runtime.
+It needs no extra dependencies beyond core; for a real project install its locked runtime dependencies in the builder as well.
+Run the included local smoke test against the base and sample child:
+
+```sh
+uv run python examples/project-code-location/smoke_test.py --context <local-docker-context>
+```
+
+For separate project builds, publish the reviewed base to your registry and supply `--build-arg BASE_IMAGE=registry.example.org/platform/project-base@sha256:<approved-base-digest>` instead of a local tag.
+Run the project's own tests against its candidate image, not just the sample child.
+Once the candidate passes, tag and push that same local image from the trusted build host:
+
+```sh
+docker tag station-project:candidate "$PROJECT_IMAGE_REPOSITORY:$REVIEWED_REVISION"
+docker push "$PROJECT_IMAGE_REPOSITORY:$REVIEWED_REVISION"
+```
+
+Use the `sha256:…` manifest digest reported by the registry as `PROJECT_IMAGE_DIGEST`, not the local image ID or Git revision.
+The [project service example](../../examples/project-code-location/docker-compose.project.yaml) consumes that digest.
+Do not copy registry push credentials to the station.
+
+#### Attach to an existing node
+
+Copy `examples/project-code-location/.env.example` to an operator-owned file and replace the sample repository, digest and project id.
+Prepare the two private host directories below the node's `.data/` area with permissions for the configured node UID and GID.
+Use the node's existing `compose.env`; do not change the identity of other services to match a project.
+Render the merged configuration before applying it to the same Compose project as the running node:
+
+```sh
+docker compose --env-file "$PLUGINLAKE_HOME/compose.env" --env-file "$PROJECT_ENV_FILE" \
+  -f deploy/compose/docker-compose.yaml \
+  -f examples/project-code-location/docker-compose.project.yaml config --quiet
+```
+
+Use the same options with `up -d --no-build project-code-location dagster-webserver dagster-daemon` when the core stack is already provisioned.
+The overlay gives the webserver and daemon a workspace containing both the core and project gRPC endpoints.
+Project runs use the station's Dagster metadata database, so only admit projects trusted with that database role.
+The project container has private artifact storage rather than the core node's entire data mount.
+This example registers a Dagster code location; it does not load the project's Python package into the core API or dashboard.
+
 ## Smoke test
 
 The smoke test checks the core stack without any project: the API and Dagster answer, the core routers respond, every code location loads and a file upload through `POST /api/v1/ingest` is stored.

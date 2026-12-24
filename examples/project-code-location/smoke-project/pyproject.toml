@@ -1,0 +1,15 @@
+[project]
+name = "pluginlake-smoke-project"
+version = "0.1.0"
+description = "Minimal runnable child project for testing the project-code-location base image."
+requires-python = ">=3.13"
+
+[project.entry-points."pluginlake.projects"]
+smoke-project = "smoke_project.plugin:MANIFEST"
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "smoke_project"
