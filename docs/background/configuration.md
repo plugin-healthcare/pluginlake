@@ -120,7 +120,7 @@ No module-level instance, no instance created inside a request handler, asset or
 | Groups webhook | `main()` | `create_app(settings)`; the listener uses the same settings |
 | Bootstrap | `main()` | Arguments |
 
-`ComponentSettings.load()` builds the instance and turns a `ValidationError` into a `SettingsLoadError` that names the environment variable or the secret file to set:
+`ComponentSettings.load()` builds the instance and turns a `ValidationError` into a `SettingsLoadError` that names the environment variable or the secret file to set. Its traceback omits rejected values and validator-supplied messages:
 
 ```text
 pluginlake.config.SettingsLoadError: Invalid DuckLakeSettings:
@@ -156,8 +156,8 @@ Unknown keys:
 ## Secrets
 
 - Secret fields are `SecretStr`; the value is only read with `get_secret_value()` where it is used, and never logged.
-- `ComponentSettings` sets `secrets_dir=/run/secrets` with `secrets_dir_missing="ok"`, so the same class works in a container and on a development machine.
-- The file name is `<component>_<field>`, without the `PLUGINLAKE_` part, through `secrets_prefix` and the `NestedSecretsSettingsSource`.
+- `ComponentSettings` looks for mounted secrets in `/run/secrets`. An absent directory is allowed, so the same class works in a container and on a development machine.
+- The field-based secret source reads `<component>_<field>`, without the `PLUGINLAKE_` part. Only files matching declared fields are opened, so unrelated mounts need not contain text. Dashboard images bundle the same secret reader without installing core.
   `DuckLakeSettings.pg_password` reads `/run/secrets/ducklake_pg_password`, the name already used in `secrets.toml` and the compose files.
 - An environment variable wins over a secret file, which keeps local development with `.env` possible; in containers no secret is passed as an environment variable (see the secret contract in `secrets.toml`).
 - Trailing newlines in a secret file are stripped.
@@ -206,7 +206,7 @@ Classification of the values found in the review:
 
 | Value | Now | Destination |
 | --- | --- | --- |
-| Applications behind the proxy: public name, upstream URL, required role, middleware and sidebar link | Bootstrap, routes and dashboard use `APPLICATIONS` from `pluginlake.deploy.applications` | Dashboard images copy this one module at build time; no generated environment variable or duplicate role map |
+| Applications behind the proxy: public name, upstream URL, required role, middleware and sidebar link | Bootstrap, routes and dashboard use `APPLICATIONS` from `pluginlake.deploy.applications` | Dashboard images copy the registry at build time; no generated environment variable or duplicate role map |
 | Identity headers, session cookie name and parts (`deploy/routes.py`) | Constants | Stay constants, next to `APPLICATIONS` |
 | File and folder names below the node folder (`deploy/setup.py`: `compose.env`, `tls/`, `traefik/routes.yaml`, `.setup.lock`) | Constants | Stay in `deploy/setup.py`; they are the layout contract with the compose file |
 | Paths inside containers (`/ca`, `/tls`, `/opt/projects`, `/bootstrap/...`) | Constants | Stay constants; they match the Compose mounts, not operator settings |

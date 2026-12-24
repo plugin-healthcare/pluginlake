@@ -30,6 +30,7 @@ def ducklake_env(monkeypatch: pytest.MonkeyPatch, secrets_dir: Path) -> Path:
 
 
 def test_password_from_secret_file(ducklake_env: Path):
+    (ducklake_env / "ducklake_unrelated.der").write_bytes(b"\xff")
     (ducklake_env / "ducklake_pg_password").write_text("from-secret\n", encoding="utf-8")
     settings = DuckLakeSettings.load()
     assert settings.pg_password.get_secret_value() == "from-secret"

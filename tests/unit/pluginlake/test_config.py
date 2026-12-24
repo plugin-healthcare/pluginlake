@@ -1,10 +1,11 @@
 """Tests for pluginlake.config."""
 
 import logging
+import traceback
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
+from pydantic import ValidationError, field_validator
 
 from pluginlake.api.config import LogSettings, ServerSettings
 from pluginlake.config import (
@@ -253,9 +254,24 @@ def test_component_settings_skip_other_components_in_dotenv(monkeypatch: pytest.
 
 def test_component_settings_reject_unknown_own_key_in_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     monkeypatch.chdir(tmp_path)
-    (tmp_path / ".env").write_text("PLUGINLAKE_EXAMPLE_ULR=http://typo\n", encoding="utf-8")
-    with pytest.raises(SettingsLoadError, match="PLUGINLAKE_EXAMPLE_ULR"):
+    (tmp_path / ".env").write_text("PLUGINLAKE_EXAMPLE_ULR=private-test-value\n", encoding="utf-8")
+    with pytest.raises(SettingsLoadError, match="PLUGINLAKE_EXAMPLE_ULR") as error:
         _ExampleSettings.load()
+    assert "private-test-value" not in "".join(traceback.format_exception(error.value))
+
+
+def test_settings_traceback_omits_validator_supplied_values(monkeypatch):
+    class ValidatedSettings(_ExampleSettings):
+        @field_validator("url")
+        @classmethod
+        def validate_url(cls, value: str) -> str:
+            msg = f"Invalid address: {value}"
+            raise ValueError(msg)
+
+    monkeypatch.setenv("PLUGINLAKE_EXAMPLE_URL", "private-test-value")
+    with pytest.raises(SettingsLoadError, match="PLUGINLAKE_EXAMPLE_URL: Invalid value") as error:
+        ValidatedSettings.load()
+    assert "private-test-value" not in "".join(traceback.format_exception(error.value))
 
 
 def test_component_config_rejects_invalid_name():

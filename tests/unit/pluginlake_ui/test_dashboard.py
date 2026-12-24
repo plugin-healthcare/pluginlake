@@ -38,6 +38,7 @@ def test_client_uses_configured_api_and_mounted_key(dashboard, tmp_path, monkeyp
     monkeypatch.delenv("PLUGINLAKE_DASHBOARD_API_KEY", raising=False)
     monkeypatch.setenv("PLUGINLAKE_DASHBOARD_API_URL", "https://internal.test")
     monkeypatch.setitem(dashboard.DashboardSettings.model_config, "secrets_dir", tmp_path)
+    (tmp_path / "unrelated.der").write_bytes(b"\xff")
     (tmp_path / "dashboard_api_key").write_text("test-key\n")
 
     def respond(_transport, request):

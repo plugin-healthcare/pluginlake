@@ -16,6 +16,7 @@ FROM dhi.io/python:3.13-debian13
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 COPY src/pluginlake/deploy/applications.py /app/src/pluginlake/deploy/applications.py
+COPY src/pluginlake/utils/settings_sources.py /app/src/pluginlake/utils/settings_sources.py
 COPY src/pluginlake-ui/datastation/ /app/
 COPY assets/ /app/assets/
 COPY .streamlit/ /app/.streamlit/

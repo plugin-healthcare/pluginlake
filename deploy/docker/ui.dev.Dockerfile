@@ -11,6 +11,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-install-project --only-group dashboard
 
 COPY src/pluginlake/deploy/applications.py /app/src/pluginlake/deploy/applications.py
+COPY src/pluginlake/utils/settings_sources.py /app/src/pluginlake/utils/settings_sources.py
 COPY src/pluginlake-ui/datastation/ /app/src/pluginlake-ui/datastation/
 COPY assets/ /app/assets/
 COPY .streamlit/ /app/.streamlit/

@@ -7,12 +7,14 @@ from pathlib import Path
 from typing import Annotated, Never, Self, TypeVar
 
 from pydantic import AfterValidator, BeforeValidator, Field, SecretStr, ValidationError
+from pydantic_core import PydanticCustomError
 from pydantic_settings import (
     BaseSettings,
-    NestedSecretsSettingsSource,
     PydanticBaseSettingsSource,
     SettingsConfigDict,
 )
+
+from pluginlake.utils.settings_sources import MountedSecretConfig, mounted_secrets, secret_prefix
 
 # ---------------------------------------------------------------------------
 # Enums
@@ -84,11 +86,17 @@ ResolvedPath = Annotated[Path, AfterValidator(Path.resolve)]
 _COMPONENT_NAME = re.compile(r"^[a-z][a-z0-9_]*[a-z0-9]$")
 
 _T = TypeVar("_T")
+_LOCKED_ERROR = "locked_setting"
+_LOCKED_MESSAGE = "setting is locked; remove the override"
+_SAFE_REASONS = {
+    "missing": "Field required",
+    "extra_forbidden": "Unknown setting",
+    _LOCKED_ERROR: _LOCKED_MESSAGE,
+}
 
 
 def _reject_locked_input(_value: object) -> Never:
-    msg = "setting is locked; remove the override"
-    raise ValueError(msg)
+    raise PydanticCustomError(_LOCKED_ERROR, _LOCKED_MESSAGE)
 
 
 # A `type` statement would hide Field's validate_default and frozen flags from Pydantic.
@@ -98,15 +106,15 @@ Locked = Annotated[_T, Field(validate_default=False, frozen=True), BeforeValidat
 
 def prefixed_settings_config(env_prefix: str, *, secrets_prefix: str | None = None) -> SettingsConfigDict:
     """Configure the shared sources for core or project settings; secret names default to the environment prefix."""
-    return SettingsConfigDict(
+    return MountedSecretConfig(
         env_prefix=env_prefix,
         env_file=".env",
         env_file_encoding="utf-8",
         dotenv_filtering="match_prefix",
         extra="forbid",
+        hide_input_in_errors=True,
         secrets_dir=SECRETS_DIR,
-        secrets_dir_missing="ok",
-        secrets_prefix=secrets_prefix,
+        mounted_file_prefix=secrets_prefix,
     )
 
 
@@ -153,8 +161,8 @@ class ComponentSettings(BaseSettings):
         dotenv_settings: PydanticBaseSettingsSource,
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
-        """Read secret files by ``secrets_prefix`` instead of the full environment prefix."""
-        return (init_settings, env_settings, dotenv_settings, NestedSecretsSettingsSource(file_secret_settings))
+        """Read only mounted files that correspond to this component's fields."""
+        return (init_settings, env_settings, dotenv_settings, mounted_secrets(file_secret_settings))
 
     @classmethod
     def load(cls) -> Self:
@@ -169,17 +177,15 @@ class ComponentSettings(BaseSettings):
         try:
             return cls()
         except ValidationError as exc:
-            raise SettingsLoadError(cls._describe(exc)) from exc
+            raise SettingsLoadError(cls._describe(exc)) from None
 
     @classmethod
     def _describe(cls, exc: ValidationError) -> str:
         env_prefix = cls.model_config.get("env_prefix", "")
-        secrets_prefix = cls.model_config.get("secrets_prefix")
-        if secrets_prefix is None:
-            secrets_prefix = env_prefix
+        secrets_prefix = secret_prefix(cls.model_config)
         secrets_dir = cls.model_config.get("secrets_dir")
         lines = [f"Invalid {cls.__name__}:"]
-        for error in exc.errors():
+        for error in exc.errors(include_input=False, include_context=False, include_url=False):
             field = str(error["loc"][0]) if error["loc"] else ""
             source = f"{env_prefix}{field}".upper()
             annotation = cls.model_fields[field].annotation if field in cls.model_fields else None
@@ -187,7 +193,9 @@ class ComponentSettings(BaseSettings):
                 directories = (secrets_dir,) if isinstance(secrets_dir, (str, Path)) else secrets_dir
                 for directory in directories:
                     source += f" or the secret file {Path(directory) / f'{secrets_prefix}{field}'}"
-            lines.append(f"  {source}: {error['msg']}")
+            # Validator messages can interpolate the rejected input, even for SecretStr fields.
+            reason = _SAFE_REASONS.get(error["type"], "Invalid value")
+            lines.append(f"  {source}: {reason}")
         return "\n".join(lines)
 
 
