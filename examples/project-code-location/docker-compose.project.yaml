@@ -1,0 +1,77 @@
+# Registry-only Compose overlay for a hardened project code-location service.
+#
+# Layer on top of the production stack:
+#   docker compose --env-file .pluginlake/compose.env --env-file <project.env> \
+#     -f deploy/compose/docker-compose.yaml \
+#     -f examples/project-code-location/docker-compose.project.yaml up -d
+#
+# Pulls an immutable, digest-pinned child image built on top of the
+# `project-code-location` target from `deploy/docker/pluginlake.Dockerfile`.
+# Runs non-root on a read-only root filesystem with no published host ports,
+# no Docker socket, no source/release bind mounts, no shared node data mount,
+# and no freehand command override (the image's fixed
+# `pluginlake.deploy.project_runtime` entrypoint enforces startup preflight
+# before starting the Dagster gRPC server).
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  project-code-location:
+    image: ${PROJECT_IMAGE_REPOSITORY:?set registry/repository}@${PROJECT_IMAGE_DIGEST:?set sha256 digest}
+    pull_policy: always
+    user: "${PLUGINLAKE_UID:?set non-root uid}:${PLUGINLAKE_GID:?set non-root gid}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    environment:
+      DAGSTER_PG_HOST: postgres
+      DAGSTER_PG_USER: dagster
+      DAGSTER_PG_DB: dagster
+      PLUGINLAKE_PROJECT_ID: ${PROJECT_ID:?set installed project id}
+      PLUGINLAKE_PROJECT_WORKDIR: /var/lib/pluginlake/project
+      PLUGINLAKE_PROJECT_GRPC_HOST: 0.0.0.0
+      PLUGINLAKE_PROJECT_GRPC_PORT: "4000"
+    secrets:
+      # Runs execute in this container and write their events to the Dagster instance.
+      - dagster_pg_password
+    volumes:
+      # Private writable working directory dedicated to this project.
+      - ${PROJECT_WORKDIR_HOST:?set private host workdir}:/var/lib/pluginlake/project
+      # Private Dagster LocalArtifactStorage mount matching core dagster.production.yaml.
+      - ${PROJECT_ARTIFACT_DIR_HOST:?set private host dagster artifact dir}:/app/.data/dagster
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev
+    expose:
+      - "4000"
+    depends_on:
+      pluginlake-db-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "dagster", "api", "grpc-health-check", "-p", "4000"]
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+    restart: unless-stopped
+    networks: [app-net, db-net]
+
+  dagster-webserver:
+    volumes:
+      # Relative paths in a Compose overlay resolve from the first compose file (deploy/compose/).
+      - ../../examples/project-code-location/workspace.yaml:/app/config/dagster/workspace.yaml:ro
+    depends_on:
+      project-code-location:
+        condition: service_healthy
+
+  dagster-daemon:
+    volumes:
+      - ../../examples/project-code-location/workspace.yaml:/app/config/dagster/workspace.yaml:ro
+    depends_on:
+      project-code-location:
+        condition: service_healthy

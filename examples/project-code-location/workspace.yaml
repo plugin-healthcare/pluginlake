@@ -1,0 +1,9 @@
+# Combined Dagster workspace mounted into dagster-webserver and dagster-daemon
+# by docker-compose.project.yaml so both core and project code locations load.
+load_from:
+  - grpc_server:
+      host: dagster-code-server
+      port: 4000
+  - grpc_server:
+      host: project-code-location
+      port: 4000
