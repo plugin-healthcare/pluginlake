@@ -1,4 +1,4 @@
-# Builds api, dagster-webserver, ui-central and ui-datastation without pushing.
+# Builds api, dagster-webserver and ui-datastation without pushing.
 # Pull requests fail on a CRITICAL vulnerability that has a fix; on main and in the
 # daily run fixable HIGH/CRITICAL findings go to the Security tab (code scanning).
 # Publishing happens only in release.yaml.

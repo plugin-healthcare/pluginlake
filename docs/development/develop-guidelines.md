@@ -65,7 +65,7 @@ class DuckLakeSettings(BaseSettings):
 
 ## Code Style
 
-Coding rules are defined in [`.github/copilot-instructions.md`](../../.github/copilot-instructions.md). These are automatically picked up by GitHub Copilot and serve as the single source of truth for coding conventions. Key rules:
+Coding rules are defined in [`AGENTS.md`](https://github.com/plugin-healthcare/pluginlake/blob/main/AGENTS.md). Key rules:
 
 - Target Python 3.13+. Do not use `from __future__ import annotations`.
 - Use native type hints (`str | None`, `list[int]`), not `typing` equivalents.
@@ -117,7 +117,7 @@ uv run pytest
 
 ## Branching and Releases
 
-For branch naming and the basic contribution flow, see [CONTRIBUTING.md](../../CONTRIBUTING.md).
+For branch naming and the basic contribution flow, see [CONTRIBUTING.md](https://github.com/plugin-healthcare/pluginlake/blob/main/CONTRIBUTING.md).
 
 ### Branch strategy
 
@@ -165,7 +165,7 @@ The version policy and the milestones are in the handbook; releases are mileston
 7. Tag the merge commit: `git tag vx.y.z && git push origin vx.y.z`.
    The workflow refuses a tag that is not on `main` or differs from the version in `pyproject.toml`, and otherwise creates a **draft** GitHub Release with the changelog section as notes (marked pre-release when the version has a hyphen).
 8. Review the draft and publish it. Publishing starts the release jobs:
-    - **images**: build `api`, `dagster-webserver`, `ui-central` and `ui-datastation`, push them by digest to `ghcr.io/plugin-healthcare/pluginlake/<image>`, scan them with Trivy (a critical vulnerability with a fix stops the release), sign them with cosign (keyless) and attach an SBOM and build provenance attestation;
+    - **images**: build `api`, `dagster-webserver` and `ui-datastation`, push them by digest to `ghcr.io/plugin-healthcare/pluginlake/<image>`, scan them with Trivy (a critical vulnerability with a fix stops the release), sign them with cosign (keyless) and attach an SBOM and build provenance attestation;
     - **promote**: only when every image passed, verify the signatures and tag each digest with the version (`0.2.0`, no `latest`). An existing tag must already point at the same digest; tags are never moved;
     - **package**: write the digests into the images lock (`src/pluginlake/deploy/stack/images.json`), build the wheel and sdist, check that the installed wheel runs without a checkout, and attest them;
     - **pypi**: publish to PyPI with trusted publishing (OIDC, no token), **assets**: attach the dist files to the release.
@@ -181,27 +181,13 @@ Fix a broken release with a new version, not by moving a tag.
 | PyPI trusted publisher: owner `plugin-healthcare`, repository `pluginlake`, workflow `release.yaml`, environment `pypi` | pypi.org, project `pluginlake` (or a pending publisher before the first upload) |
 | Environment `pypi`, optionally with required reviewers and a tag rule `v*` | Repository settings, Environments |
 | Secrets `DHI_USERNAME` and `DHI_TOKEN`: a Docker account (access token, read-only) for the `dhi.io` base images | Repository or organisation secrets |
-| Package visibility: make the four packages public after the first release, or have nodes log in (see [security](../guides/security.md#registries)) | Organisation, Packages, package settings |
+| Package visibility: make the three image packages public after the first release, or have nodes log in (see [security](../guides/security.md#registries)) | Organisation, Packages, package settings |
 | Branch protection on `main` and a tag ruleset for `v*` (only maintainers create or delete tags). Required: the release workflow runs from the tagged commit, so its "tag is on `main`" check only holds when others cannot create `v*` tags | Repository settings, Rules |
 
 ### Changelog conventions
 
-We follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Use these categories:
-
-- **Added** for new features or files.
-- **Changed** for changes in existing functionality.
-- **Deprecated** for soon-to-be removed features.
-- **Removed** for removed features or files.
-- **Fixed** for bug fixes.
-- **Security** for vulnerability fixes.
-
-Write entries from the user's perspective. Reference ADRs or PRs where helpful.
-
-**Workflow:**
-
-- Add entries to `[Unreleased]` as you merge PRs (in the PR itself, or right after).
-- When releasing, move entries from `[Unreleased]` into the new version section.
-- The tag should point to the commit that contains the changelog update, so the tagged state is self-documenting.
+We follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) with the categories Added, Changed, Deprecated, Removed, Fixed and Security.
+Write entries from the user's perspective and add them to `[Unreleased]` in the PR itself.
 
 ## AI-assisted contributions
 
@@ -215,64 +201,32 @@ We follow the [Linux Foundation policy on generative AI](https://www.linuxfounda
 
 ### Agent configuration
 
-- Agent-agnostic coding instructions live in [`AGENTS.md`](../../AGENTS.md) at the repository root.
-- GitHub Copilot-specific configuration is in [`.github/copilot-instructions.md`](../../.github/copilot-instructions.md), which references `AGENTS.md`.
-- Other AI tools (Cursor, Claude, etc.) should follow `AGENTS.md` directly.
+Agent-agnostic instructions live in [`AGENTS.md`](https://github.com/plugin-healthcare/pluginlake/blob/main/AGENTS.md), and [`.github/copilot-instructions.md`](https://github.com/plugin-healthcare/pluginlake/blob/main/.github/copilot-instructions.md) references it.
+Keep `AGENTS.md` short and state hard rules and project facts an agent cannot infer from the code.
+Link to detailed instruction files instead of repeating docs, and leave out anything that is in `pyproject.toml`, the linter config or the code.
 
-### Writing good agent instructions
+## Development stack
 
-Keep `AGENTS.md` short and precise (under 50 lines). Long instruction files dilute signal because agents lose focus when given too much context at once.
+`just up` builds the production stack from a checkout, including on a laptop with a `.localhost` domain.
+Use the development stack for changing the platform or installing project packages at startup:
 
-**Principles:**
+- `uv run pluginlake up --dev` installs the projects listed in `pluginlake.toml` and enables the configured dev profiles. `uv run pluginlake down --dev` stops them.
+- `just dev-up` starts the dev compose with source mounts, so the API reloads with `uvicorn --reload` and Dagster runs `dagster dev`.
+- `just dev-up-headless` does the same without the dashboards, and `just dev-down` stops it.
+- `just dev-local` runs the Titanic example without Docker, see the [Titanic tutorial](titanic-tutorial.md).
 
-- State hard rules (what to always/never do), not tutorials.
-- Include project-specific facts an agent cannot infer from code alone (e.g., "use `uv`, not `pip`" or "always read `pyproject.toml` for linting settings").
-- Use hierarchical linking: a top-level file links to domain-specific instruction files that load contextually.
-- Prefer showing one correct example over explaining in prose.
-
-**What to include in the top-level file:**
-
-- What the project is (one sentence).
-- Repository layout (condensed tree).
-- Hard rules (5-10 bullet points max).
-- Links to detailed instruction files.
-
-**What belongs in separate instruction files** (e.g., `.github/instructions/*.md`):
-
-- Language conventions with examples (Python style, type annotations).
-- Framework-specific patterns (Dagster assets, pipeline structure).
-- Deployment and infrastructure context (secrets, known issues).
-
-These files can use `applyTo` patterns so agents only load them when relevant (e.g., Python rules only when editing `*.py`).
-
-**What NOT to put in agent instructions:**
-
-- Anything the agent can infer from `pyproject.toml`, linter config, or existing code.
-- Full API documentation or runbooks. Link to docs instead.
-- Frequently changing information (versions, URLs) that goes stale fast.
+Do not use the development stack to run a station.
+It has no login in front of the applications and keeps its data in Docker volumes.
 
 ## CI/CD
 
 ### Pre-commit hooks
 
-For local development, we use pre-commit to run linters and formatters before each commit. This helps maintain code quality and consistency. To set up pre-commit hooks, run:
-
-```bash
-pre-commit install
-```
-
-All pre-commit hooks are defined in the `.pre-commit-config.yaml` file and include:
-
-- Trailing whitespace removal
-- End-of-file fixer
-- YAML/TOML validation
-- Large file checks
-- Ruff linting and formatting
-- ty type checking
+Run `pre-commit install` once to run the hooks from `.pre-commit-config.yaml` (whitespace, YAML/TOML validation, Ruff, ty) before each commit.
 
 ### GitHub Actions
 
-We use GitHub Actions to automate our CI/CD pipeline. All workflows are defined in the `.github/workflows` directory.
+Workflows are in `.github/workflows`:
 
 All actions are pinned to a full commit SHA with the version as comment (`actions/checkout@<sha> # v7.0.1`), because a tag can be moved by the action's owner; Dependabot updates the SHA and the comment together. Every workflow starts with `permissions: {}` and each job asks only for what it needs; `tests/unit/repo/test_workflows.py` enforces both.
 
@@ -287,7 +241,7 @@ Runs on every pull request to `main` and on pushes to `main`:
 
 #### Images Workflow (`images.yaml`, `build-images.yaml`)
 
-Builds `api`, `dagster-webserver`, `ui-central` and `ui-datastation` without pushing, on every pull request, every push to `main` and daily at 05:30 UTC.
+Builds `api`, `dagster-webserver` and `ui-datastation` without pushing, on every pull request, every push to `main` and daily at 05:30 UTC.
 Trivy scans each image: a pull request fails on a CRITICAL vulnerability that has a fix; on `main` and in the daily run, fixable HIGH and CRITICAL findings are uploaded to the Security tab (code scanning) instead.
 
 #### Release Workflow (`release.yaml`)

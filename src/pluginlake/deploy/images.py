@@ -33,7 +33,7 @@ PROD_COMPOSE_FILE = STACK_DIR / "docker-compose.yaml"
 IMAGE_LOCK_FILE = STACK_DIR / "images.json"
 
 REGISTRY = "ghcr.io/plugin-healthcare/pluginlake"
-IMAGE_NAMES = ("api", "dagster-webserver", "ui-central", "ui-datastation")
+IMAGE_NAMES = ("api", "dagster-webserver", "ui-datastation")
 _DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 

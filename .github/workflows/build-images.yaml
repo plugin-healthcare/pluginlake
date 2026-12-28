@@ -1,4 +1,4 @@
-# Reusable: builds the four images without pushing and scans them with Trivy.
+# Reusable: builds the production images without pushing and scans them with Trivy.
 # Called by images.yaml; the caller decides the permissions and the scan mode.
 name: Build images
 
@@ -30,16 +30,8 @@ jobs:
             dockerfile: deploy/docker/api.Dockerfile
           - image: dagster-webserver
             dockerfile: deploy/docker/dagster-webserver.Dockerfile
-          - image: ui-central
-            dockerfile: deploy/docker/ui.Dockerfile
-            build_args: |
-              APP=central
-              PORT=8502
           - image: ui-datastation
             dockerfile: deploy/docker/ui.Dockerfile
-            build_args: |
-              APP=datastation
-              PORT=8501
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,7 +54,6 @@ jobs:
         with:
           context: .
           file: ${{ matrix.dockerfile }}
-          build-args: ${{ matrix.build_args }}
           platforms: linux/amd64
           push: false
           load: true

@@ -17,12 +17,9 @@ _PINNED = re.compile(r"^[^\s@]+:[^\s@:]+@sha256:[0-9a-f]{64}$")
 _LOCK_VARIABLE = re.compile(r"^\$\{(PLUGINLAKE_IMAGE_[A-Z_]+):\?[^}]*\}$")
 _LOCK_VARIABLES = {image_env_var(name) for name in IMAGE_NAMES}
 
-# cAdvisor reads the host's Docker state, which needs root and its default capabilities.
-_HARDENING_EXCEPTIONS = {"cadvisor": {"user", "cap_drop"}}
+# These services need root to read the image metadata and open the socket, respectively.
+_ROOT_SERVICES = {"cadvisor", "docker-socket-proxy"}
 _ROOT_USERS = {"0", "root"}
-# Services allowed to publish a port on all interfaces; everything else is loopback or internal.
-_PUBLIC_SERVICES = {"pluginlake"}
-_NOT_PUBLISHED = {"postgres", "marquez-db", "marquez", "dagster-code-server", "postgres-exporter", "cadvisor"}
 
 
 def _services(path: Path) -> dict[str, dict]:
@@ -71,7 +68,7 @@ def test_compose_images_pinned_by_digest(compose_file: Path):
 def test_prod_compose_uses_every_lock_variable():
     images = {service["image"] for service in _prod_services().values()}
     used = {m.group(1) for image in images if (m := _LOCK_VARIABLE.match(image))}
-    assert used == _LOCK_VARIABLES - {image_env_var("ui-central")}
+    assert used == _LOCK_VARIABLES
 
 
 def test_prod_compose_has_no_build_sections():
@@ -90,13 +87,11 @@ def test_dockerfile_base_images_pinned_by_digest(dockerfile: Path):
 @pytest.mark.parametrize("name", sorted(_prod_services()))
 def test_prod_service_is_hardened(name: str):
     service = _prod_services()[name]
-    exceptions = _HARDENING_EXCEPTIONS.get(name, set())
     assert service.get("read_only") is True
     assert "no-new-privileges:true" in service.get("security_opt", [])
-    if "cap_drop" not in exceptions:
-        assert service.get("cap_drop") == ["ALL"]
-        assert "cap_add" not in service
-    if "user" not in exceptions:
+    assert service.get("cap_drop") == ["ALL"]
+    assert service.get("cap_add", []) == (["NET_BIND_SERVICE"] if name == "traefik" else [])
+    if name not in _ROOT_SERVICES:
         user = str(service.get("user", ""))
         assert user, f"{name} must set a non-root user"
         assert user.split(":", maxsplit=1)[0] not in _ROOT_USERS
@@ -105,9 +100,8 @@ def test_prod_service_is_hardened(name: str):
 
 def test_prod_hardening_is_a_shared_block():
     text = PROD_COMPOSE_FILE.read_text(encoding="utf-8")
-    hardened = {name for name in _prod_services() if name not in _HARDENING_EXCEPTIONS}
     assert "x-hardening: &hardening" in text
-    assert text.count("<<: *hardening") == len(hardened)
+    assert text.count("<<: *hardening") == len(_prod_services())
 
 
 def _published(service: dict) -> list[str]:
@@ -115,9 +109,11 @@ def _published(service: dict) -> list[str]:
 
 
 @pytest.mark.parametrize("name", sorted(_prod_services()))
-def test_prod_only_api_published_on_all_interfaces(name: str):
+def test_prod_publishes_only_the_edge_and_configured_scrape_address(name: str):
     ports = _published(_prod_services()[name])
-    if name in _NOT_PUBLISHED:
+    if name == "traefik":
+        assert ports == ["80:80", "443:443"]
+    elif name == "prometheus":
+        assert ports == ["${PROMETHEUS_PUBLISH:?set by just setup}:9090"]
+    else:
         assert not ports
-    elif name not in _PUBLIC_SERVICES:
-        assert all(port.startswith("127.0.0.1:") for port in ports), ports

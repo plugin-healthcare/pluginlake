@@ -3,31 +3,27 @@
 # released, digest-pinned images through `pluginlake up`. The justfile sets
 # PLUGINLAKE_IMAGE_* to the local tags below.
 
+x-api-build: &api-build
+  build:
+    context: .
+    dockerfile: deploy/docker/api.Dockerfile
+
 services:
   dagster-webserver:
-    build:
-      context: ../..
+    build: &dagster-build
+      context: .
       dockerfile: deploy/docker/dagster-webserver.Dockerfile
 
   dagster-daemon:
-    build:
-      context: ../..
-      dockerfile: deploy/docker/dagster-webserver.Dockerfile
+    build: *dagster-build
 
-  dagster-code-server:
-    build:
-      context: ../..
-      dockerfile: deploy/docker/api.Dockerfile
-
-  pluginlake:
-    build:
-      context: ../..
-      dockerfile: deploy/docker/api.Dockerfile
+  dagster-code-server: *api-build
+  pluginlake: *api-build
+  pluginlake-db-init: *api-build
+  zitadel-groups-hook: *api-build
+  pluginlake-init: *api-build
 
   dashboard-datastation:
     build:
-      context: ../..
+      context: .
       dockerfile: deploy/docker/ui.Dockerfile
-      args:
-        APP: datastation
-        PORT: "8501"

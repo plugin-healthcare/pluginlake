@@ -1,26 +1,24 @@
-# Production stack of a pluginlake station, shipped inside the pluginlake package.
-# Started by `pluginlake up` (docs/guides/deploying-a-station.md), which runs compose with
-# the station directory (the one holding pluginlake.toml) as project directory, so the
-# relative env files below are read from there:
-#   .env.production          non-secret config, loaded into the containers
-#   secrets/<name>           one file per password, mounted as a Docker secret under
-#                            /run/secrets/<name> (docs/guides/docker.md#secrets)
-#   .env.monitoring          Prometheus remote-write settings (profile `monitoring`)
-# Templates for these files are next to this file in templates/.
-#
-# Our images come from ghcr.io/plugin-healthcare/pluginlake and are pinned by digest:
-# `pluginlake up` sets PLUGINLAKE_IMAGE_* from the images lock (images.json) that the
-# release workflow writes into the package. Third-party images are pinned here.
-# PLUGINLAKE_STACK_DIR (the directory of this file) is set by `pluginlake up` as well.
-#
-# Hardening (docs/guides/security.md): every service merges x-hardening (read-only root
-# filesystem, all capabilities dropped, no-new-privileges) and sets a non-root `user`.
-# cAdvisor is the documented exception. Only the API is published on all interfaces;
-# the web UIs are on loopback (reach them through an SSH tunnel), databases, the Dagster
-# code server and the Marquez API are not published at all.
-# tests/unit/pluginlake/deploy/test_compose_hardening.py enforces these rules.
+# Released stations get PLUGINLAKE_IMAGE_* from the packaged images lock.
+# Checkout builds use the same services with docker-compose.build.yaml.
+x-zitadel-database: &zitadel-database
+  ZITADEL_DATABASE_POSTGRES_HOST: postgres
+  ZITADEL_DATABASE_POSTGRES_PORT: "5432"
+  ZITADEL_DATABASE_POSTGRES_DATABASE: zitadel
+  ZITADEL_DATABASE_POSTGRES_USER_USERNAME: zitadel
+  ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE: disable
+  # Compose does not see changes inside mounted files: a new revision recreates the containers that read the templates.
+  PLUGINLAKE_SECRETS_REVISION: ${PLUGINLAKE_SECRETS_REVISION:?set by just setup}
 
-name: pluginlake
+x-dagster-db: &dagster-db
+  DAGSTER_PG_HOST: postgres
+  DAGSTER_PG_USER: dagster
+  DAGSTER_PG_DB: dagster
+
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  tmpfs: ["/tmp"]
 
 # Rotate container logs: the default json-file driver keeps them unbounded on the host.
 # Step stdout/stderr (dagster-code-server) can contain data, so keep the retention small.
@@ -30,53 +28,82 @@ x-logging: &default-logging
     max-size: "10m"
     max-file: "5"
 
-x-hardening: &hardening
-  read_only: true
-  cap_drop: [ALL]
-  security_opt: ["no-new-privileges:true"]
-  tmpfs:
-    - /tmp
-  logging: *default-logging
-
 services:
   postgres:
     <<: *hardening
+    restart: unless-stopped
+    logging: *default-logging
+    user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
     image: dhi.io/postgres:17-alpine3.24@sha256:078526a2556cf2651d500d1c02902f6696c40148b1dbaff716a8533d81622a35
-    user: "70:70"
-    env_file: .env.production
     environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     secrets:
       - postgres_password
-    tmpfs:
-      - /tmp
-      - /var/run/postgresql:uid=70,gid=70
     volumes:
-      # PGDATA of the dhi image; a new named volume inherits its postgres ownership.
-      - dagster-postgres:/var/lib/postgresql/17/data
+      # The image keeps PGDATA in /var/lib/postgresql/17/data, so mount the parent.
+      - ${PLUGINLAKE_HOME:?run just setup}/postgres:/var/lib/postgresql
+      # initdb needs a passwd entry for the host user.
+      - ${PLUGINLAKE_HOME:?run just setup}/passwd:/etc/passwd:ro
+    # The socket directory is only writable for the image's own postgres user.
+    tmpfs:
+      - /run/postgresql:mode=1777
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
       interval: 3s
       timeout: 3s
       retries: 10
       start_period: 5s
-    restart: unless-stopped
+    networks: [db-net]
+
+  # Creates one role and database per service with the Postgres superuser, so every other service
+  # only gets the credentials of its own role.
+  pluginlake-db-init:
+    <<: *hardening
+    logging: *default-logging
+    user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
+    image: ${PLUGINLAKE_IMAGE_API:?set by pluginlake up from the images lock}
+    restart: "no"
+    secrets:
+      - postgres_password
+      - dagster_pg_password
+      - ducklake_pg_password
+      - zitadel_db_password
+      - marquez_db_password
+      - postgres_exporter_password
+    command:
+      - python
+      - -m
+      - pluginlake.deploy.init_databases
+      - --host=postgres
+      - --port=5432
+      - --admin-user=postgres
+      - --admin-password-file=/run/secrets/postgres_password
+      - --role=dagster:dagster:/run/secrets/dagster_pg_password
+      - --role=ducklake:ducklake:/run/secrets/ducklake_pg_password
+      - --role=zitadel:zitadel:/run/secrets/zitadel_db_password
+      - --role=marquez:marquez:/run/secrets/marquez_db_password
+      - --role=monitoring::/run/secrets/postgres_exporter_password
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [db-net]
 
   dagster-webserver:
     <<: *hardening
+    restart: unless-stopped
+    logging: *default-logging
+    user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
     image: ${PLUGINLAKE_IMAGE_DAGSTER_WEBSERVER:?set by pluginlake up from the images lock}
-    user: "65532:65532"
-    ports:
-      # The Dagster UI has no authentication: loopback only.
-      - "127.0.0.1:${DAGSTER_WEBSERVER_PORT:-3000}:3000"
-    env_file: .env.production
     environment:
+      <<: *dagster-db
       DAGSTER_HOME: /app/config/dagster
     secrets:
       - dagster_pg_password
     depends_on:
-      postgres:
-        condition: service_healthy
+      pluginlake-db-init:
+        condition: service_completed_successfully
       dagster-code-server:
         condition: service_healthy
     command:
@@ -86,44 +113,49 @@ services:
         "-p", "3000",
         "-w", "/app/config/dagster/workspace.yaml",
       ]
-    restart: unless-stopped
+    networks: [app-net, db-net]
 
   dagster-daemon:
     <<: *hardening
+    restart: unless-stopped
+    logging: *default-logging
+    user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
     image: ${PLUGINLAKE_IMAGE_DAGSTER_WEBSERVER:?set by pluginlake up from the images lock}
-    user: "65532:65532"
-    env_file: .env.production
     environment:
+      <<: *dagster-db
       DAGSTER_HOME: /app/config/dagster
     secrets:
       - dagster_pg_password
     depends_on:
-      postgres:
-        condition: service_healthy
+      pluginlake-db-init:
+        condition: service_completed_successfully
       dagster-code-server:
         condition: service_healthy
     command: ["dagster-daemon", "run", "-w", "/app/config/dagster/workspace.yaml"]
-    restart: unless-stopped
+    networks: [app-net, db-net]
 
   dagster-code-server:
     <<: *hardening
+    restart: unless-stopped
+    logging: *default-logging
+    user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
     image: ${PLUGINLAKE_IMAGE_API:?set by pluginlake up from the images lock}
-    user: "65532:65532"
-    # gRPC on 4000 inside the compose network only.
-    expose:
-      - "4000"
-    env_file: .env.production
     environment:
+      <<: *dagster-db
+      DUCKLAKE_PG_USER: ducklake
       DUCKLAKE_PG_HOST: postgres
       DUCKLAKE_PG_PORT: "5432"
-      DUCKLAKE_PG_DB: ${DUCKLAKE_PG_DB:-ducklake}
+      DUCKLAKE_PG_DB: ducklake
       PLUGINLAKE_STORAGE_BASE_DIR: .data/storage
+      # The lineage sensor sends an OpenLineage event per run to Marquez, which is part of every node.
+      OPENLINEAGE_URL: http://marquez:5000
+      OPENLINEAGE_NAMESPACE: ${PLUGINLAKE_LINEAGE_NAMESPACE:?set by just setup}
     secrets:
       - ducklake_pg_password
       # Runs execute in this container and write their events to the Dagster instance.
       - dagster_pg_password
     volumes:
-      - pluginlake-data:/app/.data
+      - ${PLUGINLAKE_HOME:?run just setup}/data:/app/.data
     healthcheck:
       test: ["CMD", "dagster", "api", "grpc-health-check", "-p", "4000"]
       interval: 3s
@@ -131,8 +163,8 @@ services:
       start_period: 3s
       retries: 10
     depends_on:
-      postgres:
-        condition: service_healthy
+      pluginlake-db-init:
+        condition: service_completed_successfully
     command:
       [
         "python", "-m", "pluginlake.deploy.dagster_env",
@@ -141,96 +173,88 @@ services:
         "-p", "4000",
         "-m", "pluginlake.definitions",
       ]
-    restart: unless-stopped
+    networks: [app-net, db-net]
 
   pluginlake:
     <<: *hardening
+    restart: unless-stopped
+    logging: *default-logging
+    user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
     image: ${PLUGINLAKE_IMAGE_API:?set by pluginlake up from the images lock}
-    user: "65532:65532"
-    # Backstop above the DuckDB limit (DUCKLAKE_MEMORY_LIMIT, 2GB per connection): a query
-    # over that limit fails with HTTP 507 long before the kernel would kill the container.
-    mem_limit: ${PLUGINLAKE_API_MEM_LIMIT:-4g}
-    env_file: .env.production
+    mem_limit: ${PLUGINLAKE_API_MEM_LIMIT:?set by pluginlake setup}
     environment:
-      PLUGINLAKE_SERVER_HOST: ${PLUGINLAKE_SERVER_HOST:-0.0.0.0}
-      PLUGINLAKE_SERVER_PORT: ${PLUGINLAKE_SERVER_PORT:-8000}
+      DUCKLAKE_PG_USER: ducklake
+      PLUGINLAKE_SERVER_HOST: 0.0.0.0
+      PLUGINLAKE_SERVER_PORT: "8000"
       DUCKLAKE_PG_HOST: postgres
       DUCKLAKE_PG_PORT: "5432"
-      DUCKLAKE_PG_DB: ${DUCKLAKE_PG_DB:-ducklake}
+      DUCKLAKE_PG_DB: ducklake
       PLUGINLAKE_INGEST_DAGSTER_WEBSERVER_URL: http://dagster-webserver:3000
       PLUGINLAKE_STORAGE_BASE_DIR: .data/storage
       PLUGINLAKE_METRICS_HOST: "0.0.0.0"
     secrets:
       - ducklake_pg_password
-    ports:
-      # The only port published on all interfaces.
-      - "${PLUGINLAKE_SERVER_PORT:-8000}:${PLUGINLAKE_SERVER_PORT:-8000}"
     expose:
       # Internal metrics port (PLUGINLAKE_METRICS_PORT): scraped by Prometheus, never published.
       - "9464"
     volumes:
-      - pluginlake-data:/app/.data
+      - ${PLUGINLAKE_HOME:?run just setup}/data:/app/.data
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:${PLUGINLAKE_SERVER_PORT:-8000}/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 5s
       timeout: 3s
       retries: 10
       start_period: 5s
     depends_on:
-      postgres:
-        condition: service_healthy
+      pluginlake-db-init:
+        condition: service_completed_successfully
     command: ["python", "-m", "pluginlake"]
-    restart: unless-stopped
+    networks: [app-net, db-net]
 
-  # Datastation dashboard (profile `ui`, `[station] dashboards` in pluginlake.toml).
   dashboard-datastation:
     <<: *hardening
+    restart: unless-stopped
+    logging: *default-logging
+    user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
     image: ${PLUGINLAKE_IMAGE_UI_DATASTATION:?set by pluginlake up from the images lock}
-    profiles: [ui]
-    user: "65532:65532"
-    ports:
-      # No authentication: loopback only.
-      - "127.0.0.1:${DASHBOARD_HOST_PORT:-8501}:8501"
     environment:
-      DASHBOARD_API_URL: http://pluginlake:${PLUGINLAKE_SERVER_PORT:-8000}
-      DASHBOARD_DATASTATION_ID: ${DASHBOARD_DATASTATION_ID:-pluginlake}
-      DASHBOARD_DATASTATION_NAME: ${DASHBOARD_DATASTATION_NAME:-pluginlake}
+      DASHBOARD_API_URL: http://pluginlake:8000
+      DASHBOARD_DOMAIN: ${PLUGINLAKE_DOMAIN:?set by just setup}
     depends_on:
       pluginlake:
         condition: service_healthy
+      # Last in line: the console is what people open first.
+      oauth2-proxy:
+        condition: service_started
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health')"]
       interval: 10s
       timeout: 3s
       retries: 3
-    restart: unless-stopped
+    networks: [app-net]
 
   # ---------------------------------------------------------------------------
-  # Monitoring (profile `monitoring`, ADR-010). Enabled via [monitoring] in
-  # pluginlake.toml. Only Prometheus is published, on loopback; the exporters and
-  # the API metrics port stay internal.
+  # Monitoring (ADR-010), part of every node and configured by [monitoring] in pluginlake.toml.
+  # Prometheus is reached at prometheus.<domain> behind the proxy; the exporters and the API metrics port stay internal.
+  # Prometheus is also published on the host, on loopback unless [monitoring] publish names another address.
   # ---------------------------------------------------------------------------
   prometheus:
     <<: *hardening
+    logging: *default-logging
     image: quay.io/prometheus/prometheus:v3.15.1@sha256:fa3302279710be2f21a8301ec17a8b4f2301fd829bd113839b3b6b02b6f191a2
-    profiles: [monitoring]
-    user: "65534:65534"
+    user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
     entrypoint: ["/bin/sh", "/etc/prometheus/pluginlake/entrypoint.sh"]
-    env_file:
-      # Remote-write URL and username; read by Prometheus only. See templates/env.monitoring.example.
-      - path: .env.monitoring
-        required: false
     environment:
       PROMETHEUS_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME}
-    secrets:
-      # Referenced directly as basic_auth.password_file; may be empty without remote write.
-      - prometheus_remote_write_password
-    networks: [default, monitoring]
+      PROMETHEUS_RETENTION: ${PROMETHEUS_RETENTION:?set by just setup}
+      PROMETHEUS_STATION_ID: ${PROMETHEUS_STATION_ID:?set by just setup}
+      PROMETHEUS_SCRAPE_CADVISOR: ${PROMETHEUS_SCRAPE_CADVISOR:?set by just setup}
     ports:
-      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+      - "${PROMETHEUS_PUBLISH:?set by just setup}:9090"
+    networks: [app-net, monitoring]
     volumes:
       - ${PLUGINLAKE_STACK_DIR:?set by pluginlake up}/monitoring/prometheus:/etc/prometheus/pluginlake:ro
-      - prometheus-data:/prometheus
+      - ${PLUGINLAKE_HOME:?run just setup}/prometheus:/prometheus
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
       interval: 10s
@@ -240,9 +264,9 @@ services:
 
   postgres-exporter:
     <<: *hardening
+    logging: *default-logging
+    user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
     image: quay.io/prometheuscommunity/postgres-exporter:v0.20.1@sha256:ac5ec343104fae0e2d84a27bb8d69b38430a11910c5382cad85d478d2bab713e
-    profiles: [monitoring]
-    user: "65534:65534"
     command:
       # Per-table collectors would turn table names into labels; table names can
       # derive from uploaded files, so they stay off.
@@ -251,128 +275,135 @@ services:
     environment:
       DATA_SOURCE_URI: postgres:5432/postgres?sslmode=disable
       # Prefer a dedicated user with the pg_monitor role (docs/guides/monitoring.md).
-      DATA_SOURCE_USER: ${POSTGRES_EXPORTER_USER:-monitoring}
+      DATA_SOURCE_USER: monitoring
       DATA_SOURCE_PASS_FILE: /run/secrets/postgres_exporter_password
     secrets:
       - postgres_exporter_password
     expose:
       - "9187"
     depends_on:
-      postgres:
-        condition: service_healthy
+      pluginlake-db-init:
+        condition: service_completed_successfully
+    networks: [db-net, app-net]
     restart: unless-stopped
 
-  # Exception to the hardening rules: cAdvisor reads the Docker state of the host,
-  # which needs root and its default capabilities. It keeps a read-only root
-  # filesystem and no-new-privileges, and sits on its own network. The read-only
-  # /var/run mount still lets it connect to docker.sock: treat it as host-level access.
-  cadvisor:
-    image: ghcr.io/google/cadvisor:v0.60.6@sha256:b8e7d1093144fd088f425ff003d75a4aa405de075db78dae3bc563730b1bd07a
-    profiles: [monitoring]
-    read_only: true
-    security_opt: ["no-new-privileges:true"]
+  # Only the read-only Docker API calls cAdvisor needs; everything else, such as reading files from a container,
+  # is refused. It is the only service with the Docker socket.
+  docker-socket-proxy:
+    deploy:
+      replicas: ${CADVISOR_REPLICAS:?set by just setup}
+    <<: *hardening
     logging: *default-logging
+    # Root, without capabilities, to open the socket, which is owned by root and the docker group of the host.
+    user: "0:0"
+    image: wollomatic/socket-proxy:1.13.2@sha256:ff95d6ff6c27853005ef85eb8f4ab5923dc3d2f1e055f98fb6aeeaceec3fe848
     command:
+      - -listenip=0.0.0.0
+      - -allowfrom=cadvisor
+      - -allowhealthcheck
+      - -allowHEAD=/_ping
+      - -allowGET=/v1\.[0-9]+/(version|info|containers/[a-zA-Z0-9_.-]+/json)
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    healthcheck:
+      test: ["CMD", "/healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    networks: [docker-api]
+    restart: unless-stopped
+
+  cadvisor:
+    # `pluginlake setup` sets CADVISOR_REPLICAS from [monitoring] cadvisor; 0 also removes a running container on `up`.
+    deploy:
+      replicas: ${CADVISOR_REPLICAS:?set by just setup}
+    <<: *hardening
+    logging: *default-logging
+    image: ghcr.io/google/cadvisor:v0.60.6@sha256:b8e7d1093144fd088f425ff003d75a4aa405de075db78dae3bc563730b1bd07a
+    command:
+      - --docker=tcp://docker-socket-proxy:2375
       - --docker_only=true
       - --housekeeping_interval=30s
       # Container labels can hold anything; only keep the compose ones Prometheus filters on.
       - --store_container_labels=false
       - --whitelisted_container_labels=com.docker.compose.project,com.docker.compose.service
-      - --disable_metrics=advtcp,cpu_topology,cpuset,hugetlb,memory_numa,percpu,process,referenced_memory,resctrl,sched,tcp,udp
+      - --disable_metrics=advtcp,cpu_topology,cpuset,disk,diskIO,hugetlb,memory_numa,network,percpu,process,referenced_memory,resctrl,sched,tcp,udp
     # Read access to /dev/kmsg only, instead of `privileged` (same as vantage6-ops).
     # If container metrics are missing on a host, see docs/guides/monitoring.md.
     devices:
       - /dev/kmsg
+    # The cgroups and image metadata of the host, read-only; the Docker API goes through the socket proxy.
+    # cAdvisor runs as root because the image metadata is only readable by root.
     volumes:
-      - /:/rootfs:ro
-      - /var/run:/var/run:ro
-      - /sys:/sys:ro
-      - /var/lib/docker/:/var/lib/docker:ro
-      - /dev/disk/:/dev/disk:ro
+      - /sys/fs/cgroup:/sys/fs/cgroup:ro
+      - /var/lib/docker/image:/var/lib/docker/image:ro
+    # Without the Docker API at the start, cAdvisor does not know the container names.
+    depends_on:
+      docker-socket-proxy:
+        condition: service_healthy
     expose:
       - "8080"
-    # cAdvisor can reach the Docker socket; keep its unauthenticated API off the app network.
-    networks: [monitoring]
+    # Unhealthy when cAdvisor reports no compose containers on the host, for example on a Docker host with the containerd
+    # image store, which cAdvisor can only read through the containerd socket.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/metrics | grep -q 'container_label_com_docker_compose_service=\"[^\"]'"]
+      interval: 60s
+      timeout: 10s
+      start_period: 90s
+      retries: 3
+    # Its API has no authentication; keep it off the app network.
+    networks: [monitoring, docker-api]
     restart: unless-stopped
 
   # ---------------------------------------------------------------------------
-  # Lineage (profile `lineage`, ADR-007). Enabled via `[station] lineage`.
+  # Lineage (ADR-007), part of every node. Marquez has no authentication of its own,
+  # so the web UI is only reachable at lineage.<domain> behind the proxy.
   # OpenLineage endpoint inside the compose network: http://marquez:5000/api/v1/lineage
   # ---------------------------------------------------------------------------
-  marquez-db:
-    <<: *hardening
-    image: dhi.io/postgres:17-alpine3.24@sha256:078526a2556cf2651d500d1c02902f6696c40148b1dbaff716a8533d81622a35
-    profiles: [lineage]
-    user: "70:70"
-    environment:
-      POSTGRES_USER: ${MARQUEZ_DB_USER:-marquez}
-      POSTGRES_PASSWORD_FILE: /run/secrets/marquez_db_password
-      POSTGRES_DB: ${MARQUEZ_DB:-marquez}
-    secrets:
-      - marquez_db_password
-    tmpfs:
-      - /tmp
-      - /var/run/postgresql:uid=70,gid=70
-    volumes:
-      - marquez-db-data:/var/lib/postgresql/17/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${MARQUEZ_DB_USER:-marquez} -d ${MARQUEZ_DB:-marquez}"]
-      interval: 3s
-      timeout: 3s
-      retries: 10
-      start_period: 5s
-    restart: unless-stopped
-
   marquez:
     <<: *hardening
+    restart: unless-stopped
+    logging: *default-logging
+    user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
     image: marquezproject/marquez:0.51.1@sha256:0721c976cff17d8b14f7949d85d6dac9c7ea37cb9fe857caa19833730fcb1a50
-    profiles: [lineage]
-    user: "65534:65534"
-    # marquez.yml reads the database password from the environment: export it from
-    # the secret for the Marquez process only, so it is not in the container config.
+    # Marquez reads the password only from the environment: the entrypoint exports it from the secret file.
     entrypoint:
-      [
-        "/bin/bash", "-c",
-        "POSTGRES_PASSWORD=\"$$(cat /run/secrets/marquez_db_password)\" exec ./entrypoint.sh",
-      ]
+      - bash
+      - -c
+      - export POSTGRES_PASSWORD="$$(cat /run/secrets/marquez_db_password)" && exec /usr/src/app/entrypoint.sh
+    secrets:
+      - marquez_db_password
     environment:
       MARQUEZ_CONFIG: /opt/marquez/marquez.yml
       MARQUEZ_PORT: "5000"
       MARQUEZ_ADMIN_PORT: "5001"
-      POSTGRES_HOST: marquez-db
+      POSTGRES_HOST: postgres
       POSTGRES_PORT: "5432"
-      POSTGRES_DB: ${MARQUEZ_DB:-marquez}
-      POSTGRES_USER: ${MARQUEZ_DB_USER:-marquez}
-    secrets:
-      - marquez_db_password
-    # No published ports: only reachable for services on the compose network.
-    expose:
-      - "5000"
+      POSTGRES_DB: marquez
+      POSTGRES_USER: marquez
     volumes:
       - ${PLUGINLAKE_STACK_DIR:?set by pluginlake up}/marquez/marquez.yml:/opt/marquez/marquez.yml:ro
     depends_on:
-      marquez-db:
-        condition: service_healthy
+      pluginlake-db-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:5001/healthcheck"]
       interval: 5s
       timeout: 3s
       retries: 20
       start_period: 20s
-    restart: unless-stopped
+    networks: [app-net, db-net]
 
   marquez-web:
     <<: *hardening
+    restart: unless-stopped
+    logging: *default-logging
+    user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
     image: marquezproject/marquez-web:0.51.1@sha256:7312112ca0e611b0a37b00d3da6a677485ae4a97622b23d3ae24d849a927868b
-    profiles: [lineage]
-    user: "65534:65534"
     environment:
       MARQUEZ_HOST: marquez
       MARQUEZ_PORT: "5000"
       WEB_PORT: "3000"
-    # No authentication: loopback only (admins use an SSH tunnel).
-    ports:
-      - "127.0.0.1:${MARQUEZ_WEB_PORT:-3001}:3000"
     depends_on:
       marquez:
         condition: service_healthy
@@ -382,32 +413,278 @@ services:
       timeout: 3s
       retries: 10
       start_period: 5s
+    networks: [app-net]
+
+  # ---------------------------------------------------------------------------
+  # Edge: the only service that publishes ports (docs/guides/docker.md#edge).
+  # ---------------------------------------------------------------------------
+  traefik:
+    <<: *hardening
+    logging: *default-logging
+    user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
+    image: traefik:v3.7@sha256:f4bb143d1135a579b630ed491e17ec50f6f7c9c6a30585ff3d385471d2a86f5a
+    read_only: true
+    cap_add: [NET_BIND_SERVICE]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ${PLUGINLAKE_STACK_DIR:?set by pluginlake up}/traefik/traefik.yaml:/etc/traefik/traefik.yaml:ro
+      # Single files: the file provider does not read subfolders.
+      - ${PLUGINLAKE_HOME:?run just setup}/traefik/routes.yaml:/etc/traefik/dynamic/routes.yaml:ro
+      - ${PLUGINLAKE_HOME:?run just setup}/tls/tls.yaml:/etc/traefik/dynamic/tls.yaml:ro
+      - ${PLUGINLAKE_HOME:?run just setup}/tls:/tls:ro
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      - starting-page
+    networks:
+      edge-net:
+        # Lets oauth2-proxy reach the identity provider on its public hostname.
+        aliases:
+          - auth.${PLUGINLAKE_DOMAIN:?set by just setup}
+      app-net:
+    restart: unless-stopped
+
+  # Static page that Traefik shows while the applications are not reachable yet.
+  starting-page:
+    <<: *hardening
+    logging: *default-logging
+    user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
+    image: busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+    read_only: true
+    command: ["httpd", "-f", "-p", "8080", "-h", "/www"]
+    volumes:
+      - ${PLUGINLAKE_STACK_DIR:?set by pluginlake up}/traefik/starting.html:/www/index.html:ro
+    networks: [edge-net]
+    restart: unless-stopped
+
+  # Creates the Zitadel schemas with the zitadel role (the role and database come from pluginlake-db-init).
+  zitadel-init:
+    <<: *hardening
+    logging: *default-logging
+    user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
+    image: ghcr.io/zitadel/zitadel:v4.20.2@sha256:d7ffdecfe037940beeae24c8bb32a420b2adc67fab7bc51554bdae58f9624ef3
+    command: init zitadel --config /run/secrets/zitadel_config.yaml
+    secrets:
+      - zitadel_config.yaml
+    environment:
+      <<: *zitadel-database
+    restart: "no"
+    depends_on:
+      pluginlake-db-init:
+        condition: service_completed_successfully
+    networks: [db-net]
+
+  zitadel-api:
+    <<: *hardening
+    logging: *default-logging
+    user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
+    image: ghcr.io/zitadel/zitadel:v4.20.2@sha256:d7ffdecfe037940beeae24c8bb32a420b2adc67fab7bc51554bdae58f9624ef3
+    # Database password (--config) and admin password (--steps) come from secret files, not the environment.
+    command:
+      - start-from-setup
+      - --masterkeyFile=/run/secrets/zitadel_masterkey
+      - --config=/run/secrets/zitadel_config.yaml
+      - --steps=/run/secrets/zitadel_steps.yaml
+    secrets:
+      - zitadel_masterkey
+      - zitadel_config.yaml
+      - zitadel_steps.yaml
+    environment:
+      ZITADEL_PORT: "8080"
+      ZITADEL_EXTERNALDOMAIN: auth.${PLUGINLAKE_DOMAIN:?set by just setup}
+      ZITADEL_EXTERNALPORT: "443"
+      ZITADEL_EXTERNALSECURE: "true"
+      ZITADEL_TLS_ENABLED: "false"
+      <<: *zitadel-database
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_USERNAME: ${ZITADEL_ADMIN_USERNAME:?set by just setup}
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORDCHANGEREQUIRED: "true"
+      # Token for the login UI.
+      ZITADEL_FIRSTINSTANCE_LOGINCLIENTPATPATH: /bootstrap/login/login-client.pat
+      ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_MACHINE_USERNAME: login-client
+      ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_MACHINE_NAME: Login client
+      ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_PAT_EXPIRATIONDATE: "2099-01-01T00:00:00Z"
+      # Token for pluginlake-init, which provisions the OIDC application.
+      ZITADEL_FIRSTINSTANCE_PATPATH: /bootstrap/admin/admin.pat
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_USERNAME: pluginlake-init
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_NAME: pluginlake-init
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_PAT_EXPIRATIONDATE: "2099-01-01T00:00:00Z"
+      # oauth2-proxy accepts any verified email, so nobody may register themselves.
+      ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_ALLOWREGISTER: "false"
+      ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED: "true"
+      ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_BASEURI: https://auth.${PLUGINLAKE_DOMAIN:?set by just setup}/ui/v2/login/
+      ZITADEL_OIDC_DEFAULTLOGINURLV2: https://auth.${PLUGINLAKE_DOMAIN:?set by just setup}/ui/v2/login/login?authRequest=
+      ZITADEL_OIDC_DEFAULTLOGOUTURLV2: https://auth.${PLUGINLAKE_DOMAIN:?set by just setup}/ui/v2/login/logout?post_logout_redirect=
+      # Zitadel blocks webhook targets in private ranges. This is the default list without 172.16.0.0/12,
+      # so that it can reach the groups hook on the Docker network.
+      ZITADEL_HTTPCLIENT_DENYLIST: "localhost,0.0.0.0/8,10.0.0.0/8,100.64.0.0/10,127.0.0.0/8,169.254.0.0/16,192.168.0.0/16,198.18.0.0/15,::/128,::1/128,fc00::/7,fe80::/10"
+    # Each token has its own folder, so a consumer only sees the token it needs.
+    volumes:
+      - ${PLUGINLAKE_HOME:?run just setup}/bootstrap/admin:/bootstrap/admin
+      - ${PLUGINLAKE_HOME:?run just setup}/bootstrap/login:/bootstrap/login
+    healthcheck:
+      test: ["CMD", "/app/zitadel", "ready"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
+    depends_on:
+      zitadel-init:
+        condition: service_completed_successfully
+    networks: [edge-net, db-net]
+    restart: unless-stopped
+
+  zitadel-login:
+    <<: *hardening
+    logging: *default-logging
+    user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
+    image: ghcr.io/zitadel/zitadel-login:v4.20.2@sha256:09c1a6ea523818401f0740cca0991fc09166e5c2f15c6999f2806d2b5f4845eb
+    # The login UI reads its cookie secret only from the environment: the entrypoint exports it from the secret file.
+    entrypoint:
+      - sh
+      - -c
+      - export ZITADEL_SESSION_COOKIE_SECRET="$$(cat /run/secrets/zitadel_cookie_secret)" && exec /app/entrypoint.sh node apps/login/server.js
+    secrets:
+      - zitadel_cookie_secret
+    environment:
+      ZITADEL_API_URL: http://zitadel-api:8080
+      NEXT_PUBLIC_BASE_PATH: /ui/v2/login
+      ZITADEL_SERVICE_USER_TOKEN_FILE: /bootstrap/login-client.pat
+      CUSTOM_REQUEST_HEADERS: Host:auth.${PLUGINLAKE_DOMAIN:?set by just setup},X-Forwarded-Proto:https
+    volumes:
+      - ${PLUGINLAKE_HOME:?run just setup}/bootstrap/login:/bootstrap:ro
+    healthcheck:
+      test: ["CMD", "/bin/sh", "-c", "node /app/healthcheck.mjs http://localhost:3000/ui/v2/login/healthy"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
+    depends_on:
+      zitadel-api:
+        condition: service_healthy
+    networks: [edge-net]
+    restart: unless-stopped
+
+  # Adds the roles of a user to the tokens as the groups claim that oauth2-proxy needs (Zitadel Actions v2).
+  zitadel-groups-hook:
+    <<: *hardening
+    logging: *default-logging
+    user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
+    image: ${PLUGINLAKE_IMAGE_API:?set by pluginlake up from the images lock}
+    read_only: true
+    command: ["python", "-m", "pluginlake.deploy.groups_hook"]
+    volumes:
+      - ${PLUGINLAKE_HOME:?run just setup}/bootstrap/hook:/bootstrap:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks: [edge-net]
+    restart: unless-stopped
+
+  # Runs once after Zitadel is up: creates the OIDC application and writes the oauth2-proxy config.
+  pluginlake-init:
+    <<: *hardening
+    logging: *default-logging
+    user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
+    image: ${PLUGINLAKE_IMAGE_API:?set by pluginlake up from the images lock}
+    restart: "no"
+    environment:
+      PLUGINLAKE_BOOTSTRAP_DOMAIN: ${PLUGINLAKE_DOMAIN:?set by just setup}
+      PLUGINLAKE_BOOTSTRAP_ADMIN_USERNAME: ${ZITADEL_ADMIN_USERNAME:?set by just setup}
+    volumes:
+      - ${PLUGINLAKE_HOME:?run just setup}/bootstrap/admin:/bootstrap/admin
+      - ${PLUGINLAKE_HOME:?run just setup}/bootstrap/hook:/bootstrap/hook
+      - ${PLUGINLAKE_HOME:?run just setup}/bootstrap/proxy:/bootstrap/proxy
+    # Zitadel refuses a webhook target whose host does not resolve, so the groups hook must be up first.
+    depends_on:
+      zitadel-api:
+        condition: service_healthy
+      zitadel-groups-hook:
+        condition: service_healthy
+    command: ["python", "-m", "pluginlake.deploy.bootstrap"]
+    networks: [edge-net]
+
+  oauth2-proxy:
+    <<: *hardening
+    logging: *default-logging
+    user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
+    read_only: true
+    command:
+      - --config=/bootstrap/oauth2-proxy.cfg
+      - --provider=oidc
+      - --oidc-issuer-url=https://auth.${PLUGINLAKE_DOMAIN:?set by just setup}
+      - --http-address=0.0.0.0:4180
+      - --upstream=static://202
+      - --email-domain=*
+      - --reverse-proxy=true
+      - --set-xauthrequest=true
+      - --skip-provider-button=true
+      - --skip-jwt-bearer-tokens=true
+      - --code-challenge-method=S256
+      - --cookie-name=_pluginlake_session
+      - --cookie-domain=.${PLUGINLAKE_DOMAIN:?set by just setup}
+      - --cookie-secure=true
+      - --cookie-samesite=lax
+      # The session is refreshed every 5 minutes, which also renews the groups of the user, and ends after 30 minutes
+      # without use. pluginlake-init limits the refresh token to 12 hours in Zitadel, after which the refresh fails.
+      - --scope=openid email profile offline_access
+      - --cookie-refresh=5m
+      - --cookie-expire=30m
+      - --whitelist-domain=.${PLUGINLAKE_DOMAIN:?set by just setup}
+    environment:
+      # The mkcert root CA in development, empty for the system roots.
+      SSL_CERT_FILE: ${OAUTH2_PROXY_SSL_CERT_FILE?set by just setup}
+    volumes:
+      - ${PLUGINLAKE_HOME:?run just setup}/ca:/ca:ro
+      - ${PLUGINLAKE_HOME:?run just setup}/bootstrap/proxy:/bootstrap:ro
+    depends_on:
+      pluginlake-init:
+        condition: service_completed_successfully
+      traefik:
+        condition: service_healthy
+    networks: [edge-net]
     restart: unless-stopped
 
 networks:
+  # Proxy and identity provider.
+  edge-net:
+  # Applications, reachable from outside only through the proxy.
+  app-net:
+  # Databases. Internal, so nothing on it can reach the outside world.
+  db-net:
+    internal: true
   # Only Prometheus and cAdvisor; app containers cannot reach cadvisor:8080.
   monitoring:
+  # Only cAdvisor and the Docker socket proxy.
+  docker-api:
+    internal: true
 
 secrets:
-  # One file per secret in secrets/ next to pluginlake.toml (directory 0700, files 0644 so
-  # the non-root service users can read them). Compose only supports file secrets in
-  # read-only services; each is bind-mounted read-only at /run/secrets/<name>.
   postgres_password:
-    file: ./secrets/postgres_password
+    file: ${PLUGINLAKE_HOME:?run just setup}/secrets/postgres_password
   dagster_pg_password:
-    file: ./secrets/dagster_pg_password
+    file: ${PLUGINLAKE_HOME:?run just setup}/secrets/dagster_pg_password
   ducklake_pg_password:
-    file: ./secrets/ducklake_pg_password
+    file: ${PLUGINLAKE_HOME:?run just setup}/secrets/ducklake_pg_password
   postgres_exporter_password:
-    file: ./secrets/postgres_exporter_password
-  prometheus_remote_write_password:
-    # May be empty without remote write; `pluginlake up` creates it empty when missing.
-    file: ./secrets/prometheus_remote_write_password
+    file: ${PLUGINLAKE_HOME:?run just setup}/secrets/postgres_exporter_password
   marquez_db_password:
-    file: ./secrets/marquez_db_password
-
-volumes:
-  dagster-postgres:
-  pluginlake-data:
-  prometheus-data:
-  marquez-db-data:
+    file: ${PLUGINLAKE_HOME:?run just setup}/secrets/marquez_db_password
+  zitadel_db_password:
+    file: ${PLUGINLAKE_HOME:?run just setup}/secrets/zitadel_db_password
+  zitadel_masterkey:
+    file: ${PLUGINLAKE_HOME:?run just setup}/secrets/zitadel_masterkey
+  zitadel_config.yaml:
+    file: ${PLUGINLAKE_HOME:?run just setup}/secrets/zitadel_config.yaml
+  zitadel_steps.yaml:
+    file: ${PLUGINLAKE_HOME:?run just setup}/secrets/zitadel_steps.yaml
+  zitadel_cookie_secret:
+    file: ${PLUGINLAKE_HOME:?run just setup}/secrets/zitadel_cookie_secret

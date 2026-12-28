@@ -11,7 +11,7 @@ from pluginlake.deploy.images import PROD_COMPOSE_FILE, STACK_DIR
 DEV_COMPOSE_FILE = Path(__file__).resolve().parents[4] / "deploy" / "compose" / "docker-compose.dev.yaml"
 PROMETHEUS_DIR = STACK_DIR / "monitoring" / "prometheus"
 COMPOSE_FILES = [DEV_COMPOSE_FILE, PROD_COMPOSE_FILE]
-MONITORING_SERVICES = {"prometheus", "postgres-exporter", "cadvisor"}
+MONITORING_SERVICES = {"prometheus", "postgres-exporter", "cadvisor", "docker-socket-proxy"}
 
 
 def _compose(path: Path) -> dict:
@@ -50,11 +50,14 @@ def test_scrape_targets_exist_as_services(compose_file: Path):
                 assert host in services, f"{job} target {host} missing in {compose_file}"
 
 
-@pytest.mark.parametrize("compose_file", COMPOSE_FILES, ids=lambda p: p.name)
-def test_monitoring_services_use_profile(compose_file: Path):
-    services = _compose(compose_file)["services"]
+def test_monitoring_is_optional_in_dev_and_core_in_production():
+    dev = _compose(DEV_COMPOSE_FILE)["services"]
+    production = _compose(PROD_COMPOSE_FILE)["services"]
     for name in MONITORING_SERVICES:
-        assert services[name]["profiles"] == ["monitoring"]
+        assert dev[name]["profiles"] == ["monitoring"]
+        assert "profiles" not in production[name]
+    for name in ("cadvisor", "docker-socket-proxy"):
+        assert production[name]["deploy"]["replicas"] == "${CADVISOR_REPLICAS:?set by just setup}"
 
 
 @pytest.mark.parametrize("compose_file", COMPOSE_FILES, ids=lambda p: p.name)
@@ -65,7 +68,8 @@ def test_metrics_not_published(compose_file: Path):
     assert not any(port in str(p) for p in services["pluginlake"].get("ports", []))
     for name in MONITORING_SERVICES - {"prometheus"}:
         assert "ports" not in services[name]
-    assert all(str(p).startswith("127.0.0.1:") for p in services["prometheus"]["ports"])
+    allowed = ("127.0.0.1:", "${PROMETHEUS_PUBLISH:?")
+    assert all(str(p).startswith(allowed) for p in services["prometheus"].get("ports", []))
 
 
 @pytest.mark.parametrize("compose_file", COMPOSE_FILES, ids=lambda p: p.name)

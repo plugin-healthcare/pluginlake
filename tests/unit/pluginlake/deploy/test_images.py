@@ -28,7 +28,6 @@ def test_compose_env_names(lock_path: Path):
     assert set(env) == {
         "PLUGINLAKE_IMAGE_API",
         "PLUGINLAKE_IMAGE_DAGSTER_WEBSERVER",
-        "PLUGINLAKE_IMAGE_UI_CENTRAL",
         "PLUGINLAKE_IMAGE_UI_DATASTATION",
     }
 
@@ -41,8 +40,8 @@ def test_write_rejects_malformed_digest(lock_path: Path, digest: str):
 
 
 def test_write_rejects_incomplete_lock(lock_path: Path):
-    with pytest.raises(ImageLockError, match="missing: ui-central"):
-        write_image_lock("0.2.0", {k: v for k, v in DIGESTS.items() if k != "ui-central"}, lock_path)
+    with pytest.raises(ImageLockError, match="missing: ui-datastation"):
+        write_image_lock("0.2.0", {k: v for k, v in DIGESTS.items() if k != "ui-datastation"}, lock_path)
 
 
 def test_load_rejects_tag_only_reference(lock_path: Path):

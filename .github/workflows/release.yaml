@@ -131,16 +131,8 @@ jobs:
             dockerfile: deploy/docker/api.Dockerfile
           - image: dagster-webserver
             dockerfile: deploy/docker/dagster-webserver.Dockerfile
-          - image: ui-central
-            dockerfile: deploy/docker/ui.Dockerfile
-            build_args: |
-              APP=central
-              PORT=8502
           - image: ui-datastation
             dockerfile: deploy/docker/ui.Dockerfile
-            build_args: |
-              APP=datastation
-              PORT=8501
     env:
       IMAGE: ${{ matrix.image }}
       VERSION: ${{ needs.verify.outputs.version }}
@@ -203,7 +195,6 @@ jobs:
         with:
           context: .
           file: ${{ matrix.dockerfile }}
-          build-args: ${{ matrix.build_args }}
           platforms: linux/amd64
           labels: ${{ steps.meta.outputs.labels }}
           provenance: false
@@ -309,7 +300,7 @@ jobs:
           IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/release.yaml@refs/tags/${{ env.TAG }}
         run: |
           set -euo pipefail
-          for image in api dagster-webserver ui-central ui-datastation; do
+          for image in api dagster-webserver ui-datastation; do
             digest="$(cat "digests/${image}")"
             ref="${REGISTRY}/${image}"
             # Only images signed by this workflow for this tag get a version tag.
@@ -371,7 +362,7 @@ jobs:
       - name: Write images lock
         run: |
           args=()
-          for image in api dagster-webserver ui-central ui-datastation; do
+          for image in api dagster-webserver ui-datastation; do
             args+=(--digest "${image}=$(cat "digests/${image}")")
           done
           uv run --frozen --no-dev --python 3.13 python -m pluginlake.deploy.images write --version "$VERSION" "${args[@]}"

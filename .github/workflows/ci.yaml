@@ -89,7 +89,8 @@ jobs:
           from pluginlake.deploy.images import PROD_COMPOSE_FILE, STACK_DIR, load_image_lock
           for path in (PROD_COMPOSE_FILE, STACK_DIR / "images.json", STACK_DIR / "marquez" / "marquez.yml",
                        STACK_DIR / "monitoring" / "prometheus" / "entrypoint.sh",
-                       STACK_DIR / "templates" / "env.production.example"):
+                       STACK_DIR / "traefik" / "traefik.yaml", STACK_DIR / "traefik" / "starting.html",
+                       STACK_DIR.parent / "secrets.toml"):
               assert path.is_file(), path
           assert load_image_lock().is_empty
           PY
