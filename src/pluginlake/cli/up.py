@@ -7,12 +7,20 @@ install configured projects (ADR-009).
 
 import json
 import os
+import stat
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-from pluginlake.deploy.config import CONTAINER_PROJECTS_DIR, StationConfig, StationSettings, load_station_config
+from pluginlake.deploy.config import (
+    CONTAINER_PROJECTS_DIR,
+    ComposeIdentity,
+    StationConfig,
+    StationSettings,
+    load_init_config,
+    load_station_config,
+)
 from pluginlake.deploy.images import PROD_COMPOSE_FILE, STACK_DIR, ImageLockError, released_image_env
 from pluginlake.deploy.setup import COMPOSE_ENV
 from pluginlake.utils.logger import get_logger
@@ -121,6 +129,38 @@ def _write_override(override: dict) -> Path:
         return Path(handle.name)
 
 
+def _readable_by(file: os.stat_result, user: ComposeIdentity) -> bool:
+    # Each secret is a single-file bind mount; consumers drop all capabilities, even for UID 0.
+    if file.st_uid == user.uid:
+        return bool(file.st_mode & stat.S_IRUSR)
+    if file.st_gid == user.gid:
+        return bool(file.st_mode & stat.S_IRGRP)
+    return bool(file.st_mode & stat.S_IROTH)
+
+
+def _mounted_secret_error(env_file: Path) -> str | None:
+    try:
+        user = ComposeIdentity(_env_file=env_file)
+    except (OSError, ValueError):
+        return f"Cannot determine numeric PLUGINLAKE_UID and PLUGINLAKE_GID from the environment or {env_file}."
+    try:
+        config = load_init_config()
+    except (OSError, ValueError):
+        return "Cannot load the packaged secrets.toml manifest."
+
+    folder = env_file.parent / config.secrets_folder
+    for spec in config.secrets:
+        if not spec.services:
+            continue
+        try:
+            file = (folder / spec.name).stat()
+        except OSError as exc:
+            return f"Cannot inspect mounted secret '{spec.name}': {exc.strerror}."
+        if not stat.S_ISREG(file.st_mode) or not _readable_by(file, user):
+            return f"Mounted secret '{spec.name}' must be a regular file readable by UID:GID {user.uid}:{user.gid}."
+    return None
+
+
 def _run_prod(config_path: Path, args: list[str]) -> int:
     """Run the packaged Compose file with the environment prepared by setup."""
     try:
@@ -132,6 +172,9 @@ def _run_prod(config_path: Path, args: list[str]) -> int:
     env_file = station_home(station_dir) / COMPOSE_ENV
     if not env_file.is_file():
         print(f"Missing {env_file}. Run 'pluginlake setup --config {config_path}' first.", file=sys.stderr)
+        return 1
+    if args[0] == "up" and (error := _mounted_secret_error(env_file)):
+        print(error, file=sys.stderr)
         return 1
     cmd = ["docker", "compose", "--project-directory", str(station_dir), "--env-file", str(env_file)]
     env = {**os.environ, **images, STACK_DIR_VAR: str(STACK_DIR)}

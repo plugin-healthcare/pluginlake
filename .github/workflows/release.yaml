@@ -5,9 +5,8 @@
 #   2. Publish the draft release.
 #      -> images: build and push by digest to ghcr.io/plugin-healthcare/pluginlake/<name>,
 #         Trivy scan, cosign signature, SBOM and build provenance attestations.
-#      -> promote: only when every image passed, tag each digest with the version.
-#         An existing tag must already point at the same digest.
 #      -> package: write the digests into the images lock, build the wheel/sdist.
+#      -> promote: after the wheel check, verify every signature and existing tag before tagging.
 #      -> pypi: trusted publishing (OIDC); assets: attach the dist files to the release.
 # Every step is idempotent, so a failed release can be re-run ("Re-run failed jobs"):
 # images whose version tag exists are reused instead of rebuilt.
@@ -32,7 +31,7 @@ env:
 jobs:
   verify:
     name: Verify tag
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     outputs:
@@ -78,7 +77,7 @@ jobs:
     name: Draft release
     if: github.event_name == 'push'
     needs: verify
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
@@ -117,7 +116,7 @@ jobs:
     name: Image ${{ matrix.image }}
     if: github.event_name == 'release'
     needs: verify
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
@@ -267,8 +266,8 @@ jobs:
 
   promote:
     name: Tag images
-    needs: [verify, images]
-    runs-on: ubuntu-latest
+    needs: [verify, package]
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
@@ -300,6 +299,7 @@ jobs:
           IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/release.yaml@refs/tags/${{ env.TAG }}
         run: |
           set -euo pipefail
+          pending=()
           for image in api dagster-webserver ui-datastation; do
             digest="$(cat "digests/${image}")"
             ref="${REGISTRY}/${image}"
@@ -320,6 +320,11 @@ jobs:
               echo "::error::cannot inspect ${ref}:${VERSION}: ${current}"
               exit 1
             fi
+            pending+=("$image")
+          done
+          for image in "${pending[@]}"; do
+            digest="$(cat "digests/${image}")"
+            ref="${REGISTRY}/${image}"
             # --prefer-index=false copies the manifest as is, so the tag gets exactly this digest.
             docker buildx imagetools create --prefer-index=false --tag "${ref}:${VERSION}" "${ref}@${digest}"
             tagged="$(docker buildx imagetools inspect "${ref}:${VERSION}" --format '{{json .Manifest.Digest}}' | tr -d '"')"
@@ -332,8 +337,8 @@ jobs:
 
   package:
     name: Build package
-    needs: [verify, promote]
-    runs-on: ubuntu-latest
+    needs: [verify, images]
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       id-token: write # provenance attestation of the dist files
@@ -377,6 +382,8 @@ jobs:
           uv pip install --python /tmp/check/bin/python dist/*.whl
           cd /tmp
           /tmp/check/bin/pluginlake up --help > /dev/null
+          cmp "$GITHUB_WORKSPACE/src/pluginlake/deploy/stack/images.json" \
+            "$(/tmp/check/bin/python -c 'from pluginlake.deploy.images import IMAGE_LOCK_FILE; print(IMAGE_LOCK_FILE)')"
           /tmp/check/bin/python -c "from pluginlake.deploy.images import PROD_COMPOSE_FILE, released_image_env; assert PROD_COMPOSE_FILE.is_file(); print(released_image_env())"
 
       - name: Attest build provenance
@@ -394,8 +401,8 @@ jobs:
 
   pypi:
     name: Publish to PyPI
-    needs: package
-    runs-on: ubuntu-latest
+    needs: promote
+    runs-on: ubuntu-24.04
     environment:
       name: pypi
       url: https://pypi.org/project/pluginlake/
@@ -416,8 +423,8 @@ jobs:
 
   assets:
     name: Attach dist to the release
-    needs: package
-    runs-on: ubuntu-latest
+    needs: promote
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:

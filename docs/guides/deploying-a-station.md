@@ -5,7 +5,7 @@ The packaged production stack runs the core platform. Use the development stack 
 
 ## Bring up a released station
 
-On a Linux host with Docker Compose, install a released package and create a directory for the station.
+On a Linux x86-64 host with Docker Compose, install a released package and create a directory for the station. The release images are built for `linux/amd64` only.
 No source checkout is needed. Log in to the [image registries](security.md#registries) if required.
 
 ```bash

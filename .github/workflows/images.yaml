@@ -1,5 +1,5 @@
 # Builds api, dagster-webserver and ui-datastation without pushing.
-# Pull requests fail on a CRITICAL vulnerability that has a fix; on main and in the
+# Same-repository pull requests fail on a CRITICAL vulnerability that has a fix; on main and in the
 # daily run fixable HIGH/CRITICAL findings go to the Security tab (code scanning).
 # Publishing happens only in release.yaml.
 name: Images
@@ -23,7 +23,8 @@ concurrency:
 jobs:
   pull-request:
     name: Build and gate
-    if: github.event_name == 'pull_request'
+    # Fork code must not receive registry credentials. Same-repo Dependabot PRs use Dependabot secrets.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
     uses: ./.github/workflows/build-images.yaml

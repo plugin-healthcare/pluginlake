@@ -12,7 +12,7 @@ from typing import Annotated, Any
 import duckdb
 from fastapi import APIRouter, HTTPException, Query
 
-from pluginlake.core.ducklake.setup import shared_cursor
+from pluginlake.core.ducklake.setup import ResourceLimitError, shared_cursor
 from pluginlake.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -20,6 +20,7 @@ logger = get_logger(__name__)
 router = APIRouter(prefix="/api/v1/catalog", tags=["catalog"])
 
 _IDENTIFIER_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
+_RESOURCE_LIMIT_ERRORS = (duckdb.OutOfMemoryException, ResourceLimitError)
 
 
 def _validate_identifier(name: str, label: str) -> str:
@@ -65,6 +66,8 @@ def list_schemas() -> list[dict[str, Any]]:
             "WHERE table_catalog = 'ducklake' "
             "ORDER BY table_schema"
         )
+    except _RESOURCE_LIMIT_ERRORS:
+        raise
     except Exception:
         logger.exception("Failed to list DuckLake schemas")
         return []
@@ -96,6 +99,8 @@ def list_tables(
             "ORDER BY t.table_schema, t.table_name",
             {"schema": schema},
         )
+    except _RESOURCE_LIMIT_ERRORS:
+        raise
     except Exception:
         logger.exception("Failed to list DuckLake tables")
         return []
@@ -122,6 +127,8 @@ def list_columns(
             "ORDER BY ordinal_position",
             [schema, table],
         )
+    except _RESOURCE_LIMIT_ERRORS:
+        raise
     except Exception:
         logger.exception("Failed to list columns for %s.%s", schema, table)
         return []
@@ -151,6 +158,8 @@ def column_stats(
     table = _validate_identifier(table, "table")
     try:
         return _query_ducklake(f"SUMMARIZE SELECT * FROM ducklake.{schema}.{table}")
+    except _RESOURCE_LIMIT_ERRORS:
+        raise
     except Exception:
         logger.exception("Failed to compute column stats for %s.%s", schema, table)
         return []
@@ -176,6 +185,8 @@ def layer_summary() -> list[dict[str, Any]]:
         try:
             [count] = _query_ducklake(f'SELECT COUNT(*) AS n FROM ducklake."{schema_name}"."{table_name}"')
             row_counts[schema_name] += count["n"]
+        except _RESOURCE_LIMIT_ERRORS:
+            raise
         except duckdb.Error:
             logger.warning("Could not count rows in %s.%s", schema_name, table_name)
 

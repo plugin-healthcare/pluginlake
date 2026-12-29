@@ -20,7 +20,7 @@ In short:
 
 - Releases come from a `v*` tag that matches the package version. The release workflow refuses tags that are not on `main`; because it runs from the tagged commit, this relies on a tag ruleset that lets only maintainers create `v*` tags. The workflow builds the container images, scans them with Trivy, signs them with cosign (keyless) and attaches an SBOM and build provenance. Only after every check passes do the images get their version tag, and an existing tag is never moved.
 - Stations run the images pinned by digest, from the images lock in the installed package. The Python package is published to PyPI with trusted publishing and provenance attestations.
-- GitHub Actions are pinned to commit SHAs and run with minimal permissions. Images are scanned on every pull request, on `main` and daily.
+- GitHub Actions are pinned to commit SHAs and run with minimal permissions. Images are scanned on same-repository pull requests, on `main` and daily. Fork PRs run Python CI without registry credentials.
 - Production containers have read-only root filesystems, drop capabilities by default and set `no-new-privileges`. Traefik adds the capability to bind low ports; cAdvisor and its socket proxy need root. Only the proxy mounts the Docker socket.
 - Traefik serves the API and web applications through oauth2-proxy and Zitadel on HTTPS, with a role per application. Databases and code servers have no published ports. The separate Prometheus endpoint for scrapers binds to loopback by default and must not be exposed publicly.
 - `pluginlake setup` generates per-service secret files in `.pluginlake/secrets/`; protect that directory, the TLS private key and backups of the node.

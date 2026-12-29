@@ -16,8 +16,8 @@ env:
   UV_PYTHON: "3.13"
 
 jobs:
-  lint:
-    name: Ruff and ty
+  check:
+    name: Lint, test and package
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -30,7 +30,7 @@ jobs:
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
 
       - name: Install dependencies
-        run: uv sync --locked --group lint
+        run: uv sync --locked --group lint --group test
 
       # --no-fix: report instead of silently fixing (pyproject sets fix = true for local use).
       - name: Ruff check
@@ -43,37 +43,8 @@ jobs:
       - name: ty check
         run: uv run ty check .
 
-  test:
-    name: Pytest
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-
-      - name: Install dependencies
-        run: uv sync --locked --group test
-
       - name: Run tests
         run: uv run pytest --cov=pluginlake
-
-  package:
-    name: Package
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
 
       - name: Build
         run: uv build

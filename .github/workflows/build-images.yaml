@@ -11,9 +11,9 @@ on:
         required: true
     secrets:
       DHI_USERNAME:
-        required: false
+        required: true
       DHI_TOKEN:
-        required: false
+        required: true
 
 # No permissions here: the job inherits them from the calling job in images.yaml
 # (contents: read for pull requests, plus security-events: write for the report).
@@ -22,6 +22,8 @@ jobs:
   build:
     name: ${{ matrix.image }}
     runs-on: ubuntu-latest
+    env:
+      DHI_CONFIGURED: ${{ secrets.DHI_USERNAME != '' && secrets.DHI_TOKEN != '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -33,6 +35,12 @@ jobs:
           - image: ui-datastation
             dockerfile: deploy/docker/ui.Dockerfile
     steps:
+      - name: Require read-only DHI credentials
+        if: env.DHI_CONFIGURED != 'true'
+        run: |
+          echo "::error::Set DHI_USERNAME and DHI_TOKEN in Actions secrets, and in Dependabot secrets for Dependabot PRs."
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
