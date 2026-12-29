@@ -67,7 +67,7 @@ Beyond assets, `pluginlake` provides shared utilities you can use in your own co
 
 ```python
 from pluginlake.utils.logger import get_logger
-from pluginlake.config import Settings
+from pluginlake.config import PluginlakeSettings
 ```
 
 ## Run locally

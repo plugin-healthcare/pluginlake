@@ -5,13 +5,15 @@
 """
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 import httpx
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, Request
 
-from pluginlake.api.config import IngestionSettings
 from pluginlake.utils.logger import get_logger
+
+if TYPE_CHECKING:
+    from pluginlake.core.config import DagsterSettings
 
 logger = get_logger(__name__)
 
@@ -102,18 +104,21 @@ query RunById($runId: ID!) {
 """
 
 
-def _graphql_url() -> str:
-    settings = IngestionSettings()
-    return f"{settings.dagster_webserver_url.rstrip('/')}/graphql"
+def _graphql_url(request: Request) -> str:
+    settings: DagsterSettings = request.app.state.dagster_settings
+    return f"{settings.webserver_url.rstrip('/')}/graphql"
 
 
-def _query_dagster(query: str, variables: dict[str, Any] | None = None) -> dict[str, Any]:
+GraphQLUrl = Annotated[str, Depends(_graphql_url)]
+
+
+def _query_dagster(url: str, query: str, variables: dict[str, Any] | None = None) -> dict[str, Any]:
     """Execute a GraphQL query against the Dagster webserver."""
     try:
         payload: dict[str, Any] = {"query": query}
         if variables:
             payload["variables"] = variables
-        response = httpx.post(_graphql_url(), json=payload, timeout=10.0)
+        response = httpx.post(url, json=payload, timeout=10.0)
         response.raise_for_status()
         return response.json()
     except httpx.HTTPError:
@@ -142,9 +147,9 @@ def _extract_columns(entries: list[dict[str, Any]]) -> list[dict[str, str]]:
     summary="List Dagster assets",
     description="Returns Dagster assets with their latest materialization status and column metadata.",
 )
-def list_assets() -> list[dict[str, Any]]:
+def list_assets(url: GraphQLUrl) -> list[dict[str, Any]]:
     """List Dagster assets with materialization status and column info."""
-    data = _query_dagster(_ASSETS_QUERY)
+    data = _query_dagster(url, _ASSETS_QUERY)
     assets_or_error = data.get("data", {}).get("assetsOrError", {})
 
     if assets_or_error.get("__typename") != "AssetConnection":
@@ -187,9 +192,9 @@ def list_assets() -> list[dict[str, Any]]:
     summary="List recent Dagster runs",
     description="Returns the most recent Dagster pipeline runs.",
 )
-def list_runs() -> list[dict[str, Any]]:
+def list_runs(url: GraphQLUrl) -> list[dict[str, Any]]:
     """List recent Dagster runs."""
-    data = _query_dagster(_RUNS_QUERY)
+    data = _query_dagster(url, _RUNS_QUERY)
     runs_or_error = data.get("data", {}).get("runsOrError", {})
 
     if runs_or_error.get("__typename") != "Runs":
@@ -212,9 +217,9 @@ def list_runs() -> list[dict[str, Any]]:
     summary="Get a single Dagster run",
     description="Returns the status of a specific Dagster pipeline run.",
 )
-def get_run(run_id: str) -> dict[str, Any]:
+def get_run(run_id: str, url: GraphQLUrl) -> dict[str, Any]:
     """Get the status of a single Dagster run by ID."""
-    data = _query_dagster(_RUN_BY_ID_QUERY, variables={"runId": run_id})
+    data = _query_dagster(url, _RUN_BY_ID_QUERY, variables={"runId": run_id})
     run_or_error = data.get("data", {}).get("runOrError", {})
 
     if run_or_error.get("__typename") != "Run":

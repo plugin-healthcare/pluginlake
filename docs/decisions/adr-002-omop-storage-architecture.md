@@ -38,7 +38,7 @@ data/lakehouse/
         └── ducklake-<uuid>.parquet
 ```
 
-The `data/lakehouse/` root is set via `DUCKLAKE_DATA_PATH`. There is no `data/storage/` directory; DuckLake is the single storage root.
+The `data/lakehouse/` root is set via `PLUGINLAKE_DUCKLAKE_DATA_PATH`. There is no `data/storage/` directory; DuckLake is the single storage root.
 
 ### Data flow
 

@@ -7,7 +7,9 @@ import duckdb
 import pytest
 from dagster import Definitions
 from fastapi import APIRouter
+from pydantic import SecretStr
 
+from pluginlake.config import ComponentSettings
 from pluginlake.plugins.base import Connector, ProjectSettings, project_settings_config
 from pluginlake.plugins.conformance import ConformanceError, verify_all, verify_manifest
 from pluginlake.plugins.manifest import (
@@ -126,7 +128,34 @@ def test_settings_of_wrong_type_is_flagged():
         settings=SettingsSpec(module="pluginlake.plugins.manifest", attribute="ProjectManifest"),
     )
     issues = verify_manifest(manifest, installed_core="0.1.0")
-    assert any("ProjectSettings subclass" in i.message for i in issues)
+    assert any("ComponentSettings subclass" in i.message for i in issues)
+
+
+def test_settings_prefix_must_match_manifest(stub_module):
+    manifest = _conformant_manifest()
+    manifest.config_prefix = "OTHER_"
+    [issue] = verify_manifest(manifest, installed_core="0.1.5")
+    assert "env_prefix 'STUB_'" in issue.message
+    assert "config_prefix 'OTHER_'" in issue.message
+
+
+def test_direct_component_subclass_can_use_a_project_chosen_prefix(stub_module, monkeypatch, tmp_path):
+    class SourceSettings(ComponentSettings):
+        model_config = project_settings_config("SOURCE_")
+        model_config["secrets_dir"] = tmp_path
+
+        api_key: SecretStr
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("SOURCE_API_KEY", raising=False)
+    monkeypatch.setattr(stub_module, "Settings", SourceSettings)
+    manifest = _conformant_manifest()
+    manifest.config_prefix = "SOURCE_"
+    [issue] = verify_manifest(manifest, installed_core="0.1.5")
+    assert "SOURCE_API_KEY" in issue.message
+    assert str(tmp_path / "source_api_key") in issue.message
+    (tmp_path / "source_api_key").write_text("test-value\n")
+    assert verify_manifest(manifest, installed_core="0.1.5") == []
 
 
 def test_duplicate_catalog_is_flagged_across_projects():

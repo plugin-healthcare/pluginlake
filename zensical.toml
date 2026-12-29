@@ -45,6 +45,7 @@ nav = [
         { "ADR-009: Core + Project Plugin Architecture" = "decisions/adr-009-core-project-plugin-architecture.md" },
         { "ADR-010: Station Monitoring" = "decisions/adr-010-station-monitoring-prometheus.md" },
         { "ADR-011: Identity Provider" = "decisions/adr-011-identity-provider.md" },
+        { "ADR-014: Configuration Structure" = "decisions/adr-014-configuration-structure.md" },
     ]},
     { "Development" = [
         { "Development" = "development/index.md" },

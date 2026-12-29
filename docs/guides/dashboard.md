@@ -33,16 +33,23 @@ The dev dashboard is available at `http://localhost:8501`.
 
 ### Configuration
 
-The dashboard uses pydantic-settings with the `DASHBOARD_` environment prefix:
+The dashboard loads `PLUGINLAKE_DASHBOARD_` settings once per Streamlit process. Restart the dashboard after changing its settings.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `DASHBOARD_API_URL` | `http://pluginlake:8000` | pluginlake API base URL |
-| `DASHBOARD_API_TIMEOUT` | `30` | API request timeout in seconds |
-| `DASHBOARD_DOMAIN` | `pluginlake.localhost` | Domain of the node; the sidebar links to the other web interfaces on its subdomains, for each role the user has. A deployed node gets `[node] domain` from `pluginlake.toml` through `just setup` |
-| `DASHBOARD_DATASTATION_ID` | `ds-local-001` | Unique identifier for this station. The default is a development value; set it for each deployed node |
-| `DASHBOARD_DATASTATION_NAME` | `demo-1` | Display name shown in the sidebar. The default is a development value; set it for each deployed node |
-| `DASHBOARD_ASSETS_DIR` | `/app/assets` | Path to brand assets (logo, images) |
+| `PLUGINLAKE_DASHBOARD_API_URL` | `http://pluginlake:8000` | Internal pluginlake API base URL |
+| `PLUGINLAKE_DASHBOARD_API_TIMEOUT` | `30` | API request timeout in seconds |
+| `PLUGINLAKE_DASHBOARD_API_KEY` | Unset | Optional API key; prefer mounting `/run/secrets/dashboard_api_key` |
+| `PLUGINLAKE_DASHBOARD_DOMAIN` | `pluginlake.localhost` | Public base domain for sidebar links. A deployed node gets `[node] domain` through `just setup` |
+| `PLUGINLAKE_DASHBOARD_DATASTATION_ID` | `ds-local-001` | Identifier shown in the sidebar |
+| `PLUGINLAKE_DASHBOARD_DATASTATION_NAME` | `demo-1` | Display name shown in the sidebar |
+| `PLUGINLAKE_DASHBOARD_ASSETS_DIR` | `/app/assets` | Directory containing the brand logo and introduction diagrams |
+| `PLUGINLAKE_DASHBOARD_PAGE_TITLE` | `pluginlake` | Browser tab title |
+| `PLUGINLAKE_DASHBOARD_PAGE_ICON` | `:hospital:` | Browser tab icon |
+
+`DASHBOARD_HOST_PORT` is a development Compose port mapping, not an application setting; it keeps its name.
+The dashboard image bundles the proxy's protected application registry at build time, without installing pluginlake core.
+Rebuild the dashboard image when the registry changes. Links are filtered by the signed-in user's roles; there is no dashboard application-list override.
 
 ### Architecture
 

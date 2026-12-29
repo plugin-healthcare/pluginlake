@@ -173,6 +173,7 @@ venv/
 ENV/
 env.bak/
 venv.bak/
+secrets/
 
 # Spyder project settings
 .spyderproject
@@ -236,6 +237,7 @@ __marimo__/
 # Local agent/session working docs (handoffs, plans) — not repo content
 .agents/
 .agent/
+.github/skills/
 
 # Data of the production compose (bind mounts)
 .pluginlake/

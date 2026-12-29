@@ -17,12 +17,12 @@ This module must not import Dagster; it is loaded by the API process too.
 from abc import ABC, abstractmethod
 
 import duckdb
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import SettingsConfigDict
 
-from pluginlake.config import settings_config
+from pluginlake.config import ComponentSettings, prefixed_settings_config
 
 
-class ProjectSettings(BaseSettings):
+class ProjectSettings(ComponentSettings):
     """Base settings for a project plugin.
 
     Subclasses set their own environment-variable prefix, matching the
@@ -33,12 +33,9 @@ class ProjectSettings(BaseSettings):
 
             source_url: str = ""
 
-    Using a shared base keeps every project's configuration loading consistent
-    (``.env`` support, ``extra="ignore"``) so the conformance suite can load and
-    validate it uniformly.
+    Load the settings once at the project's entry point with ``MyProjectSettings.load()``.
+    Unknown keys with this prefix in ``.env`` are errors; other prefixes are ignored.
     """
-
-    model_config = settings_config()
 
 
 def project_settings_config(env_prefix: str) -> SettingsConfigDict:
@@ -46,12 +43,12 @@ def project_settings_config(env_prefix: str) -> SettingsConfigDict:
 
     Args:
         env_prefix: Environment-variable prefix for the project (for example
-            ``"EHDS_DEMO_"``). Should match the manifest ``config_prefix``.
+            ``"EHDS_DEMO_"``). Must match the manifest ``config_prefix``; it need not match the project id.
 
     Returns:
-        A config dict combining the shared project defaults with ``env_prefix``.
+        The component sources, with lowercased ``env_prefix`` for mounted secret filenames.
     """
-    return settings_config(env_prefix)
+    return prefixed_settings_config(env_prefix, secrets_prefix=env_prefix.lower())
 
 
 class Connector(ABC):

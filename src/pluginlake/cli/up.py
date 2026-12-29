@@ -108,6 +108,12 @@ def run_up(config_path: Path, *, detach: bool = False, build: bool = True) -> in
     Returns:
         Process exit code.
     """
+    try:
+        config = load_station_config(config_path)
+    except (OSError, ValueError) as exc:
+        print(f"Invalid station config ({config_path}): {exc}", file=sys.stderr)
+        return 1
+
     compose_dir = _find_compose_dir()
     if compose_dir is None:
         print(
@@ -115,12 +121,6 @@ def run_up(config_path: Path, *, detach: bool = False, build: bool = True) -> in
             "pluginlake source checkout (packaged deploy assets are not yet supported).",
             file=sys.stderr,
         )
-        return 1
-
-    try:
-        config = load_station_config(config_path)
-    except (FileNotFoundError, ValueError) as exc:
-        print(f"Invalid station config: {exc}", file=sys.stderr)
         return 1
 
     if not (compose_dir / ".env").exists():

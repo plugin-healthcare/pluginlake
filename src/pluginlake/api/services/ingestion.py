@@ -108,13 +108,13 @@ class IngestionService:
         self,
         storage_manager: StorageLayerManager,
         dagster_client: DagsterClient,
-        settings: IngestionSettings | None = None,
+        settings: IngestionSettings,
         ingestion_log_dir: Path | None = None,
     ) -> None:
         """Initialise the service with storage, Dagster, and settings."""
         self._storage = storage_manager
         self._dagster = dagster_client
-        self._settings = settings or IngestionSettings()
+        self._settings = settings
         self._ingestion_log_dir = ingestion_log_dir
 
     async def ingest_file(self, file: UploadFile, dataset: str) -> IngestionResult:

@@ -8,15 +8,16 @@ import httpx
 import pytest
 import yaml
 
+from pluginlake.deploy import bootstrap as bootstrap_module
+from pluginlake.deploy.applications import APPLICATIONS
 from pluginlake.deploy.bootstrap import (
     ZitadelBootstrap,
     read_proxy_config,
     redirect_uris,
     write_proxy_config,
 )
-from pluginlake.deploy.config import NodeSettings, StationConfig, load_init_config
-from pluginlake.deploy.config_bootstrap import BootstrapSettings
-from pluginlake.deploy.routes import APPLICATIONS, COOKIE_APPLICATIONS, render_routes
+from pluginlake.deploy.config import BootstrapSettings, NodeSettings, StationConfig, load_init_config
+from pluginlake.deploy.routes import render_routes
 from pluginlake.deploy.setup import compose_env
 
 COMPOSE_DIR = Path(__file__).resolve().parents[4] / "deploy" / "compose"
@@ -163,21 +164,20 @@ def test_applications_without_own_cookies_never_receive_the_session_cookie():
     http = _routes()
     assert http["middlewares"]["drop-cookies"]["headers"]["customRequestHeaders"] == {"Cookie": ""}
     for app in APPLICATIONS:
-        middlewares = http["routers"][app]["middlewares"]
-        if app in COOKIE_APPLICATIONS:
+        middlewares = http["routers"][app.name]["middlewares"]
+        if app.name == "console":
             assert "drop-cookies" not in middlewares, app
         else:
-            assert middlewares.index("drop-cookies") > middlewares.index(f"sso-auth-{app}"), app
+            assert middlewares.index("drop-cookies") > middlewares.index(f"sso-auth-{app.name}"), app
 
 
 def test_every_protected_host_has_a_router():
     routers = _routes()["routers"]
-    for subdomain in BootstrapSettings().protected_subdomains:
-        assert f"Host(`{subdomain}." in routers[subdomain]["rule"], subdomain
-
-
-def test_the_routed_applications_are_the_protected_subdomains():
-    assert set(APPLICATIONS) == set(BootstrapSettings().protected_subdomains)
+    hosts = BootstrapSettings(domain="lake.test").protected_hosts
+    protected_rules = {
+        router["rule"] for name, router in routers.items() if name not in PUBLIC_ROUTERS or name == "root"
+    }
+    assert protected_rules == {f"Host(`{host}`)" for host in hosts}
 
 
 def test_routes_use_the_node_domain_for_every_host():
@@ -251,10 +251,11 @@ def test_browser_applications_show_the_starting_page_on_server_errors():
 
 def test_each_application_requires_its_existing_role():
     http = _routes()
-    for app in BootstrapSettings().protected_subdomains:
-        assert f"sso-auth-{app}" in http["routers"][app]["middlewares"], app
-        role = "marquez" if app == "lineage" else app
-        assert http["middlewares"][f"sso-auth-{app}"]["forwardAuth"]["address"].endswith(f"?allowed_groups={role}"), app
+    for app in APPLICATIONS:
+        guard = f"sso-auth-{app.name}"
+        assert guard in http["routers"][app.name]["middlewares"]
+        role = "marquez" if app.name == "lineage" else app.name
+        assert http["middlewares"][guard]["forwardAuth"]["address"].endswith(f"?allowed_groups={role}")
 
 
 def _bootstrap(responses: dict[str, dict], **settings) -> tuple[ZitadelBootstrap, list[tuple[str, str, dict]]]:
@@ -271,36 +272,51 @@ def _bootstrap(responses: dict[str, dict], **settings) -> tuple[ZitadelBootstrap
 
 def test_ensure_roles_only_creates_missing_roles():
     bootstrap, calls = _bootstrap(
-        {"POST /management/v1/projects/p/roles/_search": {"result": [{"key": "api"}]}},
-        protected_subdomains=["api", "dagster"],
+        {
+            "POST /management/v1/projects/p/roles/_search": {
+                "result": [{"key": role} for role in ("api", "console", "marquez", "prometheus")]
+            }
+        },
     )
     assert bootstrap.ensure_roles("p") == ["dagster"]
     created = [body["roleKey"] for method, path, body in calls if path.endswith("/roles")]
     assert created == ["dagster"]
 
 
-def test_new_roles_are_added_to_the_existing_grant_of_the_admin(tmp_path):
+@pytest.fixture
+def admin_marker(tmp_path, monkeypatch):
+    marker = tmp_path / "admin-granted"
+    monkeypatch.setattr(bootstrap_module, "ADMIN_GRANTED_FILE", marker)
+    return marker
+
+
+@pytest.fixture
+def hook_key_file(tmp_path, monkeypatch):
+    path = tmp_path / "hook.key"
+    monkeypatch.setattr(bootstrap_module, "HOOK_KEY_FILE", path)
+    return path
+
+
+@pytest.mark.usefixtures("admin_marker")
+def test_new_roles_are_added_to_the_existing_grant_of_the_admin():
     bootstrap, calls = _bootstrap(
         {
             "POST /management/v1/users/_search": {"result": [{"id": "u1", "human": {}}]},
             "POST /management/v1/users/grants/_search": {"result": [{"id": "g1", "roleKeys": ["api"]}]},
         },
-        protected_subdomains=["api", "console"],
-        admin_granted_file=tmp_path / "admin-granted",
     )
     bootstrap.grant_admin_roles("p", ["console"])
     update = next(body for method, path, body in calls if method == "PUT")
     assert update == {"roleKeys": ["api", "console"]}
 
 
-def test_admin_keeps_a_removed_role_removed(tmp_path):
+@pytest.mark.usefixtures("admin_marker")
+def test_admin_keeps_a_removed_role_removed():
     bootstrap, calls = _bootstrap(
         {
             "POST /management/v1/users/_search": {"result": [{"id": "u1", "human": {}}]},
             "POST /management/v1/users/grants/_search": {"result": [{"id": "g1", "roleKeys": ["api"]}]},
         },
-        protected_subdomains=["api", "dagster"],
-        admin_granted_file=tmp_path / "admin-granted",
     )
     bootstrap.grant_admin_roles("p", [])
     assert not [
@@ -308,49 +324,45 @@ def test_admin_keeps_a_removed_role_removed(tmp_path):
     ]
 
 
-def test_first_admin_grant_is_created_once(tmp_path):
-    marker = tmp_path / "admin-granted"
+def test_first_admin_grant_is_created_once(admin_marker):
     responses = {
         "POST /management/v1/users/_search": {"result": [{"id": "u1", "human": {}}]},
         "POST /management/v1/users/grants/_search": {"result": []},
     }
-    bootstrap, calls = _bootstrap(responses, protected_subdomains=["api"], admin_granted_file=marker)
+    bootstrap, calls = _bootstrap(responses)
     bootstrap.grant_admin_roles("p", ["api"])
-    assert any(path == "/management/v1/users/u1/grants" for _, path, _ in calls)
-    assert marker.exists()
+    grant = next(body for _, path, body in calls if path == "/management/v1/users/u1/grants")
+    assert grant == {"projectId": "p", "roleKeys": ["api", "console", "dagster", "marquez", "prometheus"]}
+    assert admin_marker.exists()
 
-    again, calls = _bootstrap(responses, protected_subdomains=["api"], admin_granted_file=marker)
+    again, calls = _bootstrap(responses)
     again.grant_admin_roles("p", [])
     assert not any(path == "/management/v1/users/u1/grants" for _, path, _ in calls)
 
 
-def test_groups_target_is_fail_closed_and_stores_key(tmp_path):
-    key_file = tmp_path / "hook.key"
+def test_groups_target_is_fail_closed_and_stores_key(hook_key_file):
     bootstrap, calls = _bootstrap(
         {
             "POST /v2/actions/targets/search": {},
             "POST /v2/actions/targets": {"id": "t1", "signingKey": "secret"},
         },
         groups_hook_url="http://hook/groups",
-        groups_hook_key_file=key_file,
     )
     assert bootstrap.ensure_groups_target() == "t1"
     created = next(body for method, path, body in calls if path == "/v2/actions/targets")
     assert created["restCall"] == {"interruptOnError": True}
-    assert key_file.read_text().strip() == "secret"
+    assert hook_key_file.read_text().strip() == "secret"
 
 
-def test_groups_target_reuses_existing_and_restores_missing_key(tmp_path):
+def test_groups_target_reuses_existing_and_restores_missing_key(hook_key_file):
     existing = {"id": "t1", "endpoint": "http://hook/groups", "signingKey": "secret"}
-    key_file = tmp_path / "hook.key"
     bootstrap, calls = _bootstrap(
         {"POST /v2/actions/targets/search": {"targets": [existing]}},
         groups_hook_url="http://hook/groups",
-        groups_hook_key_file=key_file,
     )
     assert bootstrap.ensure_groups_target() == "t1"
     assert [method for method, _, _ in calls] == ["POST"]
-    assert key_file.read_text().strip() == "secret"
+    assert hook_key_file.read_text().strip() == "secret"
 
 
 def test_groups_executions_cover_both_token_functions():
@@ -373,12 +385,12 @@ def test_groups_executions_are_left_alone_when_they_hold_the_target():
     assert not [call for call in calls if call[0] == "PUT"]
 
 
-def test_groups_target_endpoint_is_updated_with_post(tmp_path):
+@pytest.mark.usefixtures("hook_key_file")
+def test_groups_target_endpoint_is_updated_with_post():
     existing = {"id": "t1", "endpoint": "http://old/groups", "signingKey": "secret"}
     bootstrap, calls = _bootstrap(
         {"POST /v2/actions/targets/search": {"targets": [existing]}},
         groups_hook_url="http://hook/groups",
-        groups_hook_key_file=tmp_path / "hook.key",
     )
     bootstrap.ensure_groups_target()
     assert ("POST", "/v2/actions/targets/t1", {"endpoint": "http://hook/groups"}) in calls

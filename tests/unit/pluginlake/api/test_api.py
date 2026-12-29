@@ -6,6 +6,7 @@ and auth placeholder behaviour.
 
 import logging
 from http import HTTPStatus
+from unittest.mock import patch
 
 import pytest
 from fastapi import APIRouter, Depends
@@ -42,6 +43,17 @@ def test_ready_endpoint(client):
     resp = client.get("/ready")
     assert resp.status_code == HTTPStatus.OK
     assert resp.json() == {"status": "ready"}
+
+
+def test_runs_query_uses_dagster_url_from_app_start(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PLUGINLAKE_DAGSTER_WEBSERVER_URL", "http://dagster.test:3100/")
+    client = TestClient(create_app())
+    monkeypatch.setenv("PLUGINLAKE_DAGSTER_WEBSERVER_URL", "http://other.test")
+    with patch("pluginlake.api.routers.assets.httpx.post") as post:
+        post.return_value.json.return_value = {"data": {"runsOrError": {"__typename": "Runs", "results": []}}}
+        assert client.get("/api/v1/runs").status_code == HTTPStatus.OK
+    assert post.call_args.args == ("http://dagster.test:3100/graphql",)
 
 
 # ---------------------------------------------------------------------------

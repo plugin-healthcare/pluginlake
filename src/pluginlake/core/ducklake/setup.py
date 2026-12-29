@@ -2,7 +2,6 @@
 
 import threading
 import time
-from functools import cache
 
 import duckdb
 
@@ -15,7 +14,7 @@ from pluginlake.utils.logger import get_logger
 logger = get_logger(__name__)
 
 _ATTACH_ATTEMPTS = 3
-_shared_lock = threading.Lock()
+_cursor_lock = threading.Lock()
 
 
 def _resolve_storage_backend(settings: DuckLakeSettings) -> StorageBackend:
@@ -132,49 +131,32 @@ def _apply_tuning_options(
         logger.info("DuckLake option %s = %s", option, value)
 
 
-def setup_ducklake(
-    settings: DuckLakeSettings | None = None,
-) -> duckdb.DuckDBPyConnection:
+def setup_ducklake(settings: DuckLakeSettings) -> duckdb.DuckDBPyConnection:
     """Run the full DuckLake setup: ensure database exists, then connect.
 
-    This is the main entry point called at server startup.
-
     Args:
-        settings: DuckLake settings. Loaded from environment if None.
+        settings: DuckLake settings, loaded once by the caller at process start.
 
     Returns:
         A ready-to-use DuckDB connection with the ``ducklake`` catalog attached.
     """
-    if settings is None:
-        settings = DuckLakeSettings()  # type: ignore[missing-argument]
-
     ensure_database(settings)
     return create_connection(settings)
 
 
-@cache
-def _shared_connection() -> duckdb.DuckDBPyConnection:
-    return create_connection(DuckLakeSettings(), pg_connection_cache=False)  # type: ignore[missing-argument]
-
-
-def shared_cursor() -> duckdb.DuckDBPyConnection:
-    """Return a new cursor on the process-wide DuckLake connection.
+def open_cursor(conn: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
+    """Return a new cursor on a connection shared by request handlers.
 
     Opening a connection loads the extension and attaches the catalog over
     PostgreSQL (~200 ms), so request handlers share one connection instead. A
     cursor shares the attached catalog, is safe to use from its own thread and
     sees tables written by other processes. Close it when done.
 
+    Args:
+        conn: The shared connection, opened with ``pg_connection_cache=False``.
+
     Returns:
         A cursor with the ``ducklake`` catalog attached.
     """
-    with _shared_lock:
-        return _shared_connection().cursor()
-
-
-def close_shared_connection() -> None:
-    """Close the shared connection, if open; the next cursor reconnects."""
-    with _shared_lock:
-        if _shared_connection.cache_info().currsize:
-            _shared_connection().close()
-        _shared_connection.cache_clear()
+    with _cursor_lock:
+        return conn.cursor()

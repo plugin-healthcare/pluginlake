@@ -18,7 +18,8 @@ from pluginlake.api.services.ingestion import (
     IngestionService,
     safe_filename,
 )
-from pluginlake.config import StorageLayer, StorageSettings
+from pluginlake.config import StorageLayer
+from pluginlake.core.config import StorageSettings
 from pluginlake.core.dagster_client import DagsterClient, DagsterClientError, DagsterRunResult
 from pluginlake.core.storage.layers import StorageLayerManager
 
@@ -271,7 +272,7 @@ def _patch_ingestion_service(result: IngestionResult | None = None, error: Inges
 def test_ingest_endpoint_valid_file(client):
     mock_service = _patch_ingestion_service()
 
-    with patch("pluginlake.api.routers.ingest._get_ingestion_service", return_value=mock_service):
+    with patch.object(client.app.state, "ingestion_service", mock_service):
         resp = client.post(
             "/api/v1/ingest",
             files={"file": ("test.csv", b"col1,col2\na,b", "text/csv")},
@@ -291,7 +292,7 @@ def test_ingest_endpoint_invalid_extension(client):
         error=IngestionError("File extension '.txt' is not allowed."),
     )
 
-    with patch("pluginlake.api.routers.ingest._get_ingestion_service", return_value=mock_service):
+    with patch.object(client.app.state, "ingestion_service", mock_service):
         resp = client.post(
             "/api/v1/ingest",
             files={"file": ("data.txt", b"hello", "text/plain")},
@@ -307,7 +308,7 @@ def test_ingest_endpoint_file_too_large(client):
         error=FileTooLargeError("File 'big.csv' exceeds the maximum allowed size of 1 MB."),
     )
 
-    with patch("pluginlake.api.routers.ingest._get_ingestion_service", return_value=mock_service):
+    with patch.object(client.app.state, "ingestion_service", mock_service):
         resp = client.post(
             "/api/v1/ingest",
             files={"file": ("big.csv", b"x", "text/csv")},
@@ -332,7 +333,7 @@ def test_ingest_endpoint_dagster_unavailable(client):
         ),
     )
 
-    with patch("pluginlake.api.routers.ingest._get_ingestion_service", return_value=mock_service):
+    with patch.object(client.app.state, "ingestion_service", mock_service):
         resp = client.post(
             "/api/v1/ingest",
             files={"file": ("data.json", b'{"key": "val"}', "application/json")},
@@ -361,10 +362,11 @@ def test_ingest_endpoint_missing_file(client):
     assert resp.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
 
 
-def test_ingest_info_endpoint(client):
-    resp = client.get("/api/v1/ingest/info")
-    assert resp.status_code == HTTPStatus.OK
-    body = resp.json()
-    assert "max_file_size_mb" in body
-    assert "allowed_extensions" in body
-    assert isinstance(body["allowed_extensions"], list)
+def test_ingest_info_uses_settings_from_its_own_app(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PLUGINLAKE_INGEST_MAX_FILE_SIZE_MB", "7")
+    first = TestClient(create_app())
+    monkeypatch.setenv("PLUGINLAKE_INGEST_MAX_FILE_SIZE_MB", "9")
+    second = TestClient(create_app())
+    assert first.get("/api/v1/ingest/info").json()["max_file_size_mb"] == 7
+    assert second.get("/api/v1/ingest/info").json()["max_file_size_mb"] == 9

@@ -8,10 +8,9 @@ from pluginlake.cli.init import run_init
 from pluginlake.cli.secrets import run_secrets_get, run_secrets_list
 from pluginlake.cli.up import run_down, run_up
 from pluginlake.cli.verify import run_verify
+from pluginlake.config import PluginlakeSettings, SettingsLoadError
 from pluginlake.deploy.setup import run_setup
 from pluginlake.utils.logger import setup_logging
-
-_DEFAULT_CONFIG = Path("pluginlake.toml")
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -25,8 +24,7 @@ def _build_parser() -> argparse.ArgumentParser:
     config_parent.add_argument(
         "--config",
         type=Path,
-        default=_DEFAULT_CONFIG,
-        help="Path to the station config (default: ./pluginlake.toml).",
+        help="Path to the station config (overrides PLUGINLAKE_CONFIG; default: ./pluginlake.toml).",
     )
 
     init_parser = subparsers.add_parser("init", help="Scaffold a new conformant project package.")
@@ -91,6 +89,13 @@ def main(argv: list[str] | None = None) -> int:
     setup_logging()
     parser = _build_parser()
     args = parser.parse_args(argv)
+
+    if args.command in {"up", "setup"} and args.config is None:
+        try:
+            args.config = PluginlakeSettings.load().config
+        except SettingsLoadError as exc:
+            print(exc, file=sys.stderr)
+            return 1
 
     handlers = {
         "init": lambda: run_init(name=args.name, dest=args.dest, force=args.force),

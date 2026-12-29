@@ -14,13 +14,14 @@ from config import get_settings
 
 logger = logging.getLogger(__name__)
 
-_settings = get_settings()
-
 
 @st.cache_resource
 def get_client() -> "ApiClient":
     """Return a cached ApiClient instance shared across all pages."""
-    return ApiClient()
+    settings = get_settings()
+    return ApiClient(
+        settings.api_url, settings.api_timeout, settings.api_key.get_secret_value() if settings.api_key else None
+    )
 
 
 class ApiError(Exception):
@@ -38,9 +39,9 @@ class ApiClient:
 
     def __init__(
         self,
-        base_url: str = _settings.api_url,
-        timeout: float = _settings.api_timeout,
-        api_key: str | None = _settings.api_key,
+        base_url: str,
+        timeout: float,
+        api_key: str | None = None,
     ) -> None:
         """Create a client targeting the pluginlake API."""
         headers: dict[str, str] = {}

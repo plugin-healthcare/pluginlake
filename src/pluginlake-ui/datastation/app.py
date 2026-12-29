@@ -4,7 +4,6 @@ Run with: streamlit run dashboard/datastation/app.py
 """
 
 from datetime import UTC, datetime
-from pathlib import Path
 
 import streamlit as st
 from client import get_client
@@ -13,21 +12,43 @@ from components.status import api_status_badge
 
 from config import get_settings
 
-settings = get_settings()
 
-st.set_page_config(
-    page_title=settings.page_title,
-    page_icon=settings.page_icon,
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
+def configure_page() -> None:
+    settings = get_settings()
+    st.set_page_config(
+        page_title=settings.page_title,
+        page_icon=settings.page_icon,
+        layout="wide",
+        initial_sidebar_state="expanded",
+    )
+    if settings.logo_path.is_file():
+        st.logo(str(settings.logo_path))
 
-# --- Logo & branding ----------------------------------------------------------
 
-_logo_path = Path(settings.assets_dir) / "logo_plugin_rgb_flavicon.svg"
-if _logo_path.exists():
-    st.logo(str(_logo_path))
+def render_sidebar() -> None:
+    settings = get_settings()
+    st.sidebar.title("Console")
+    st.sidebar.subheader(settings.datastation_name)
+    st.sidebar.caption(f"datastation ID: {settings.datastation_id}")
 
+    if "last_refreshed" not in st.session_state:
+        st.session_state.last_refreshed = datetime.now(UTC)
+
+    if st.sidebar.button("Refresh", icon=":material/refresh:", width="stretch"):
+        st.cache_data.clear()
+        st.session_state.last_refreshed = datetime.now(UTC)
+        st.rerun()
+
+    st.sidebar.caption(f"Last updated: {st.session_state.last_refreshed:%H:%M:%S}")
+    with st.sidebar:
+        api_status_badge(get_client())
+        sidebar_links(settings)
+    st.sidebar.divider()
+    if settings.logo_path.is_file():
+        st.sidebar.image(str(settings.logo_path), width=100, alt="PLUGIN")
+
+
+configure_page()
 st.markdown(
     """
     <style>
@@ -50,32 +71,5 @@ pages = [
 ]
 
 pg = st.navigation(pages, position="top")
-
-# --- Sidebar ------------------------------------------------------------------
-
-st.sidebar.title("Console")
-st.sidebar.subheader(settings.datastation_name)
-
-st.sidebar.caption(f"datastation ID: {settings.datastation_id}")
-
-if "last_refreshed" not in st.session_state:
-    st.session_state.last_refreshed = datetime.now(UTC)
-
-if st.sidebar.button("Refresh", icon=":material/refresh:", width="stretch"):
-    st.cache_data.clear()
-    st.session_state.last_refreshed = datetime.now(UTC)
-    st.rerun()
-
-st.sidebar.caption(f"Last updated: {st.session_state.last_refreshed:%H:%M:%S}")
-
-with st.sidebar:
-    api_status_badge(get_client())
-    sidebar_links(settings)
-
-st.sidebar.divider()
-
-
-if _logo_path.exists():
-    st.sidebar.image(str(_logo_path), width=100)
-
+render_sidebar()
 pg.run()

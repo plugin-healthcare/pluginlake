@@ -8,7 +8,9 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from pluginlake.deploy.groups_hook import GroupsHookSettings, create_app, groups_from_payload, verify_signature
+from pluginlake.deploy import groups_hook
+from pluginlake.deploy.config import GroupsHookSettings
+from pluginlake.deploy.groups_hook import create_app, groups_from_payload, verify_signature
 
 KEY = "secret"
 PROJECT = "project-1"
@@ -30,12 +32,12 @@ def _sign(body: bytes, timestamp: int | None = None) -> str:
 
 
 @pytest.fixture
-def client(tmp_path):
-    key_file = tmp_path / "hook.key"
-    key_file.write_text(KEY + "\n")
-    project_file = tmp_path / "project-id"
-    project_file.write_text(PROJECT + "\n")
-    return TestClient(create_app(GroupsHookSettings(signing_key_file=key_file, project_id_file=project_file)))
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(groups_hook, "HOOK_KEY_FILE", tmp_path / "hook.key")
+    monkeypatch.setattr(groups_hook, "PROJECT_ID_FILE", tmp_path / "project-id")
+    groups_hook.HOOK_KEY_FILE.write_text(KEY + "\n")
+    groups_hook.PROJECT_ID_FILE.write_text(PROJECT + "\n")
+    return TestClient(create_app(GroupsHookSettings()))
 
 
 def test_signed_request_returns_unique_roles_of_the_project_as_groups(client):
@@ -62,15 +64,13 @@ def test_expired_signature_is_rejected():
     assert not verify_signature(BODY, _sign(BODY, 1000), KEY, tolerance=300)
 
 
-def test_missing_key_fails_closed(tmp_path):
-    app = create_app(GroupsHookSettings(signing_key_file=tmp_path / "absent.key"))
-    response = TestClient(app).post("/groups", content=BODY, headers={"zitadel-signature": _sign(BODY)})
+def test_missing_key_fails_closed(client):
+    groups_hook.HOOK_KEY_FILE.unlink()
+    response = client.post("/groups", content=BODY, headers={"zitadel-signature": _sign(BODY)})
     assert response.status_code == 503
 
 
-def test_missing_project_id_fails_closed(tmp_path):
-    key_file = tmp_path / "hook.key"
-    key_file.write_text(KEY)
-    app = create_app(GroupsHookSettings(signing_key_file=key_file, project_id_file=tmp_path / "absent"))
-    response = TestClient(app).post("/groups", content=BODY, headers={"zitadel-signature": _sign(BODY)})
+def test_missing_project_id_fails_closed(client):
+    groups_hook.PROJECT_ID_FILE.unlink()
+    response = client.post("/groups", content=BODY, headers={"zitadel-signature": _sign(BODY)})
     assert response.status_code == 503

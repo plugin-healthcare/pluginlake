@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from pluginlake.cli.main import main
 from pluginlake.deploy.config import MonitoringSettings, NodeSettings, StationConfig, StationSettings
 from pluginlake.deploy.setup import compose_env, is_local, require_domain, run_setup, setup_lock
 
@@ -125,4 +126,16 @@ def test_setup_without_domain_fails_and_creates_nothing(tmp_path: Path):
     home = tmp_path / "home"
     home.mkdir()
     assert run_setup(_config(tmp_path), home) == 1
+    assert list(home.iterdir()) == []
+
+
+def test_setup_rejects_unknown_key_in_selected_config_before_writing(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "station.toml"
+    path.write_text('[node]\ndomain = "lake.test"\nadmin_user = "demo"\n')
+    monkeypatch.setenv("PLUGINLAKE_CONFIG", str(path))
+    home = tmp_path / "home"
+    home.mkdir()
+    assert main(["setup", "--home", str(home)]) == 1
+    assert "node.admin_user" in capsys.readouterr().err
     assert list(home.iterdir()) == []

@@ -7,12 +7,13 @@
 
 import re
 from collections import defaultdict
+from collections.abc import Generator
 from typing import Annotated, Any
 
 import duckdb
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from pluginlake.core.ducklake.setup import shared_cursor
+from pluginlake.core.ducklake.setup import open_cursor
 from pluginlake.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -40,15 +41,25 @@ def _validate_identifier(name: str, label: str) -> str:
     return name
 
 
-def _query_ducklake(sql: str, params: list[Any] | dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    """Execute a SQL query against DuckLake and return rows as dicts."""
-    cursor = shared_cursor()
+def _ducklake_cursor(request: Request) -> Generator[duckdb.DuckDBPyConnection]:
+    """Yield a cursor on the DuckLake connection opened in the app lifespan."""
+    cursor = open_cursor(request.app.state.ducklake)
     try:
-        cursor.execute(sql, params)
-        columns = [desc[0] for desc in cursor.description or []]
-        return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
+        yield cursor
     finally:
         cursor.close()
+
+
+DuckLakeCursor = Annotated[duckdb.DuckDBPyConnection, Depends(_ducklake_cursor)]
+
+
+def _query_ducklake(
+    cursor: duckdb.DuckDBPyConnection, sql: str, params: list[Any] | dict[str, Any] | None = None
+) -> list[dict[str, Any]]:
+    """Execute a SQL query against DuckLake and return rows as dicts."""
+    cursor.execute(sql, params)
+    columns = [desc[0] for desc in cursor.description or []]
+    return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
 
 
 @router.get(
@@ -56,14 +67,15 @@ def _query_ducklake(sql: str, params: list[Any] | dict[str, Any] | None = None) 
     summary="List DuckLake schemas",
     description="Returns all schemas in the DuckLake catalog.",
 )
-def list_schemas() -> list[dict[str, Any]]:
+def list_schemas(cursor: DuckLakeCursor) -> list[dict[str, Any]]:
     """List all schemas in the DuckLake catalog."""
     try:
         return _query_ducklake(
+            cursor,
             "SELECT DISTINCT table_schema AS schema_name "
             "FROM information_schema.tables "
             "WHERE table_catalog = 'ducklake' "
-            "ORDER BY table_schema"
+            "ORDER BY table_schema",
         )
     except Exception:
         logger.exception("Failed to list DuckLake schemas")
@@ -76,6 +88,7 @@ def list_schemas() -> list[dict[str, Any]]:
     description="Returns tables in the DuckLake catalog, optionally filtered by schema.",
 )
 def list_tables(
+    cursor: DuckLakeCursor,
     schema: Annotated[str | None, Query(description="Filter by schema name")] = None,
 ) -> list[dict[str, Any]]:
     """List tables in the DuckLake catalog with column counts."""
@@ -83,6 +96,7 @@ def list_tables(
         schema = _validate_identifier(schema, "schema")
     try:
         return _query_ducklake(
+            cursor,
             "SELECT t.table_schema, t.table_name, "
             "COUNT(c.column_name) AS column_count "
             "FROM information_schema.tables t "
@@ -107,6 +121,7 @@ def list_tables(
     description="Returns column names, types, nullability, and ordinal position for a table.",
 )
 def list_columns(
+    cursor: DuckLakeCursor,
     schema: Annotated[str, Query(description="Schema name")],
     table: Annotated[str, Query(description="Table name")],
 ) -> list[dict[str, Any]]:
@@ -115,6 +130,7 @@ def list_columns(
     table = _validate_identifier(table, "table")
     try:
         rows = _query_ducklake(
+            cursor,
             "SELECT column_name, data_type, is_nullable, ordinal_position, "
             "column_default "
             "FROM information_schema.columns "
@@ -143,6 +159,7 @@ def list_columns(
     ),
 )
 def column_stats(
+    cursor: DuckLakeCursor,
     schema: Annotated[str, Query(description="Schema name")],
     table: Annotated[str, Query(description="Table name")],
 ) -> list[dict[str, Any]]:
@@ -150,7 +167,7 @@ def column_stats(
     schema = _validate_identifier(schema, "schema")
     table = _validate_identifier(table, "table")
     try:
-        return _query_ducklake(f"SUMMARIZE SELECT * FROM ducklake.{schema}.{table}")
+        return _query_ducklake(cursor, f"SUMMARIZE SELECT * FROM ducklake.{schema}.{table}")
     except Exception:
         logger.exception("Failed to compute column stats for %s.%s", schema, table)
         return []
@@ -161,11 +178,12 @@ def column_stats(
     summary="Get per-schema layer summary",
     description="Returns table count and total row count for each DuckLake schema.",
 )
-def layer_summary() -> list[dict[str, Any]]:
+def layer_summary(cursor: DuckLakeCursor) -> list[dict[str, Any]]:
     """Return a summary of each schema (layer) in the DuckLake catalog."""
     tables = _query_ducklake(
+        cursor,
         "SELECT table_schema, table_name FROM information_schema.tables "
-        "WHERE table_catalog = 'ducklake' ORDER BY table_schema, table_name"
+        "WHERE table_catalog = 'ducklake' ORDER BY table_schema, table_name",
     )
 
     table_counts: dict[str, int] = defaultdict(int)
@@ -174,7 +192,7 @@ def layer_summary() -> list[dict[str, Any]]:
         schema_name, table_name = row["table_schema"], row["table_name"]
         table_counts[schema_name] += 1
         try:
-            [count] = _query_ducklake(f'SELECT COUNT(*) AS n FROM ducklake."{schema_name}"."{table_name}"')
+            [count] = _query_ducklake(cursor, f'SELECT COUNT(*) AS n FROM ducklake."{schema_name}"."{table_name}"')
             row_counts[schema_name] += count["n"]
         except duckdb.Error:
             logger.warning("Could not count rows in %s.%s", schema_name, table_name)

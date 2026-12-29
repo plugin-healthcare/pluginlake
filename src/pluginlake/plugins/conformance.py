@@ -9,7 +9,7 @@ gate. A package is a valid project only if it passes:
 - the required core version range is satisfied by the running platform;
 - its declared code locations, routers, and connectors import and have the
   right types;
-- its settings load;
+- its settings class is a ComponentSettings subclass, uses the declared prefix and loads on this node;
 - and, across all installed projects, ids, catalogs, and namespaces are unique.
 
 The suite stays orchestration-free: Dagster is only imported opportunistically
@@ -23,8 +23,10 @@ from importlib.metadata import PackageNotFoundError, version
 from fastapi import APIRouter
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import Version
+from pydantic_settings import SettingsError
 
-from pluginlake.plugins.base import Connector, ProjectSettings
+from pluginlake.config import ComponentSettings, SettingsLoadError
+from pluginlake.plugins.base import Connector
 from pluginlake.plugins.discovery import discover_manifests
 from pluginlake.plugins.manifest import ImportSpec, ProjectManifest
 
@@ -156,15 +158,24 @@ def _check_settings(manifest: ProjectManifest) -> list[Issue]:
     spec = manifest.settings
     if spec is None:
         return []
-    issues = _check_spec(
-        manifest.id, "settings", spec, _is_subclass_of(ProjectSettings), "must be a ProjectSettings subclass"
-    )
-    if issues:
-        return issues
     try:
-        spec.load()()
-    except Exception as exc:  # noqa: BLE001 - any settings-load failure is a conformance failure
-        return [Issue(manifest.id, f"settings failed to load with defaults: {exc}")]
+        settings_cls = spec.load()
+    except (ImportError, AttributeError) as exc:
+        return [Issue(manifest.id, f"settings '{spec}' failed to load: {exc}")]
+    if not isinstance(settings_cls, type) or not issubclass(settings_cls, ComponentSettings):
+        return [Issue(manifest.id, f"settings '{spec}' must be a ComponentSettings subclass.")]
+    prefix = settings_cls.model_config.get("env_prefix", "")
+    if prefix != manifest.config_prefix:
+        return [
+            Issue(
+                manifest.id,
+                f"settings '{spec}' env_prefix {prefix!r} differs from config_prefix {manifest.config_prefix!r}.",
+            )
+        ]
+    try:
+        settings_cls.load()
+    except (SettingsLoadError, SettingsError, OSError) as exc:
+        return [Issue(manifest.id, f"settings '{spec}' failed to load: {exc}")]
     return []
 
 

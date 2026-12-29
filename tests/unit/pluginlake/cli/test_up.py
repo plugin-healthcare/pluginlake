@@ -8,6 +8,7 @@ import pytest
 import yaml
 
 from pluginlake.cli import up
+from pluginlake.cli.main import main
 from pluginlake.deploy.config import StationConfig, StationSettings
 
 _COMPOSE_DIR = up._find_compose_dir()
@@ -64,10 +65,30 @@ def test_run_up_without_lineage_omits_profile(tmp_path: Path, captured_cmd: list
     assert "lineage" not in _profiles_in(captured_cmd[0])
 
 
-def test_run_up_invalid_config_returns_error(tmp_path: Path, captured_cmd: list[list[str]]):
-    config_path = _write_config(tmp_path, 'lineage = "maybe"')
+@pytest.mark.parametrize("field", ['lineage = "maybe"', "linage = true"])
+def test_run_up_invalid_config_returns_error(tmp_path: Path, captured_cmd: list[list[str]], field: str):
+    config_path = _write_config(tmp_path, field)
     assert up.run_up(config_path) == 1
     assert captured_cmd == []
+
+
+def test_cli_selects_station_file_by_precedence(tmp_path: Path, monkeypatch, captured_cmd):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PLUGINLAKE_CONFIG", raising=False)
+    _write_config(tmp_path, "dashboards = true")
+    Path("dotenv.toml").write_text("[station]\ndashboards = false\n")
+    Path("env.toml").write_text("[station]\nlineage = true\n")
+
+    assert main(["up"]) == 0
+    assert _profiles_in(captured_cmd[-1]) == ["ui"]
+    Path(".env").write_text("PLUGINLAKE_CONFIG=dotenv.toml\n")
+    assert main(["up"]) == 0
+    assert _profiles_in(captured_cmd[-1]) == []
+    monkeypatch.setenv("PLUGINLAKE_CONFIG", "env.toml")
+    assert main(["up"]) == 0
+    assert _profiles_in(captured_cmd[-1]) == ["ui", "lineage"]
+    assert main(["up", "--config", "dotenv.toml"]) == 0
+    assert _profiles_in(captured_cmd[-1]) == []
 
 
 def test_run_down_stops_all_profiles(captured_cmd: list[list[str]]):

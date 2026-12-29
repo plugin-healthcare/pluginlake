@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from pluginlake.config import StorageLayer, StorageSettings
+from pluginlake.config import StorageLayer
+from pluginlake.core.config import StorageSettings
 from pluginlake.core.storage.layers import StorageLayerManager
 from pluginlake.core.storage.local import LocalStorageBackend
 
@@ -64,12 +65,6 @@ def test_unsupported_backend_raises():
     object.__setattr__(settings, "backend", "s3")
     with pytest.raises(ValueError, match="Unsupported storage backend"):
         StorageLayerManager(settings=settings)
-
-
-def test_default_settings_when_none():
-    mgr = StorageLayerManager()
-    assert mgr.settings.base_dir.is_absolute()
-    assert mgr.settings.backend == "local"
 
 
 def test_layer_dirs_writable_after_initialize(manager: StorageLayerManager):
