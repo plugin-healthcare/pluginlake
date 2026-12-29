@@ -7,12 +7,12 @@ To build assets with the development tooling, see the [Titanic tutorial](../deve
 
 ## Prerequisites
 
-- [Docker](https://docs.docker.com/get-docker/) with Compose, for example Docker Desktop, Colima or Docker Engine
+- [Docker Engine](https://docs.docker.com/get-docker/) with Compose on Linux, or a Linux VM that preserves bind-mount ownership
 - [just](https://github.com/casey/just)
 - [mkcert](https://github.com/FiloSottile/mkcert), only for a `.localhost` domain, to get a locally trusted certificate. You do not need it when you use your own domain with a certificate from a certificate authority.
 - A Docker Hub account with `docker login dhi.io` done once, because the images are built on hardened base images (see [Docker](docker.md#hardened-base-images))
 
-On macOS with Colima, keep the checkout under your home folder, because Colima only shares that folder with the containers.
+On macOS with Colima, keep the checkout under your home folder so it is shared with the containers. Docker Desktop's bind-mount ownership mapping can prevent PostgreSQL from starting.
 The node data is stored in `.pluginlake/` inside the checkout (or in `PLUGINLAKE_HOME` when set).
 
 ## 1. Start the node
@@ -23,7 +23,7 @@ cd pluginlake
 just up
 ```
 
-`just up` prepares the node from `pluginlake.toml` (folders, secrets and `compose.env` in `.pluginlake/`), creates a certificate for the `.localhost` domain in `[node]`, then builds and starts all containers.
+`just up` runs `just setup` (folders, secrets and `compose.env` in `.pluginlake/`, plus a certificate for the `.localhost` domain in `[node]`). It then uses the packaged production Compose file with a checkout build override.
 The first start takes a few minutes, because the images are built and Zitadel is provisioned.
 Add `-d` to run it in the background.
 
@@ -69,7 +69,8 @@ This deletes all data of the node.
 
 ## Production
 
-Set `domain` under `[node]` in `pluginlake.toml` to your own domain and run `just up`.
+For a released station without a checkout, set `[node] domain` in `pluginlake.toml` to your real domain, run `pluginlake setup`, supply DNS and TLS, then start the digest-locked images with `pluginlake up -d`. Stop with `pluginlake down`.
+See [Deploying a station](deploying-a-station.md) for the complete sequence.
 For developing the platform itself, use the `just dev-*` recipes instead (see the [Docker guide](docker.md)).
 The stack does not provision a production certificate yet, so Traefik needs a certificate for your domain before oauth2-proxy can reach Zitadel.
 See the [Docker guide](docker.md#edge) for the edge, the roles and the secrets.

@@ -115,6 +115,7 @@ def compose_env(
         "PLUGINLAKE_GID": str(owner[1]),
         "PLUGINLAKE_HOME": str(host_home),
         "PLUGINLAKE_DOMAIN": node.domain,
+        "PLUGINLAKE_API_MEM_LIMIT": "4g",
         "OAUTH2_PROXY_SSL_CERT_FILE": f"{CONTAINER_CA_DIR}/{CA_FILE}" if is_local(node.domain or "") else "",
         "ZITADEL_ADMIN_USERNAME": node.admin_username,
         "PLUGINLAKE_LINEAGE_NAMESPACE": config.station.lineage_namespace,

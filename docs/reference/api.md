@@ -13,8 +13,9 @@ uv run python -m pluginlake
 just dev-up-headless
 ```
 
-The server listens on `http://0.0.0.0:8000` by default.
+For local development the server listens on `http://0.0.0.0:8000` by default.
 Override with `PLUGINLAKE_SERVER_HOST` and `PLUGINLAKE_SERVER_PORT`.
+On a production station, port 8000 is not published. Open `https://api.<domain>/docs` through the [authenticated edge](../guides/docker.md#edge) with the `api` role.
 
 ## Endpoints
 

@@ -6,12 +6,12 @@
 
 ## TL;DR
 
-Each data station runs its own Prometheus as the compose profile `monitoring`, switched on with `[monitoring] enabled = true` in `pluginlake.toml`.
+Each production station runs its own Prometheus. Only the development stack uses a `monitoring` profile, switched on with `[monitoring] enabled = true` and `pluginlake up --dev`.
 It scrapes the pluginlake API (`/metrics` on an internal port), Postgres (via postgres-exporter) and the station's containers (via cAdvisor).
 Metrics stay on the station.
 Central monitoring is out of scope for now, and the mechanism by which a station would send metrics is decided together with the processing hub and Nuts work.
 Labels are bounded by design, so neither patient data nor free user input can end up in a metric.
-The compose profile is the choice for a node that runs Docker Compose, see [Choices per runtime](#choices-per-runtime) for other runtimes.
+See [Choices per runtime](#choices-per-runtime) for deployments other than Docker Compose.
 
 ## Context
 
@@ -27,11 +27,11 @@ vantage6-ops (ADR 002, ADR 004 in DutchHospitalData/vantage6-ops) sets the const
 
 ## Decision
 
-### Components (compose profile `monitoring`)
+### Components
 
 | Service | Image | Reachable |
 |---|---|---|
-| `prometheus` | `quay.io/prometheus/prometheus` v3, pinned by digest | `127.0.0.1:9090` only |
+| `prometheus` | `quay.io/prometheus/prometheus` v3, pinned by digest | Authenticated `prometheus.<domain>` and, by default, `127.0.0.1:9090` for a local agent |
 | `postgres-exporter` | `quay.io/prometheuscommunity/postgres-exporter`, pinned by digest | compose network only |
 | `cadvisor` | `ghcr.io/google/cadvisor` (same version as vantage6-ops), pinned by digest | compose network only |
 
@@ -48,7 +48,7 @@ Other runtimes make some of them unnecessary:
 |---|---|---|
 | API metrics and postgres-exporter | Scraped by the station Prometheus | Same endpoints, scraped by the cluster Prometheus |
 | Container metrics | Our `cadvisor` container, only for Compose | The kubelet already serves cAdvisor metrics, so no container of ours |
-| Local Prometheus | Optional, switched on with `[monitoring] enabled`, gives local history without central monitoring | A self-hosted cluster runs its own Prometheus, a managed cluster can use the provider's monitoring |
+| Local Prometheus | Always on in production; optional in dev. Gives local history without central monitoring | A self-hosted cluster runs its own Prometheus, a managed cluster can use the provider's monitoring |
 
 The `cadvisor` service is therefore part of the Compose deployment only, and a Kubernetes deployment scrapes the kubelet instead.
 An agent such as Grafana Alloy can replace the local Prometheus where no local history is needed, but it runs the same cAdvisor code and needs the same host access, so it does not remove the cAdvisor privileges.
@@ -64,14 +64,14 @@ The API records `pluginlake_http_requests_total`, `pluginlake_http_request_durat
 
 ### Scrape configuration
 
-`deploy/monitoring/prometheus/` holds `prometheus.yml` and one file per job in `scrape.d/`.
+`src/pluginlake/deploy/stack/monitoring/prometheus/` holds `prometheus.yml` and one file per job in `scrape.d/`.
 An entrypoint script renders the final config at container start:
 
 - `station` external label from `PROMETHEUS_STATION_ID` (`[monitoring] station_id`).
 - `scrape.d/cadvisor.yml` is dropped when `PROMETHEUS_SCRAPE_CADVISOR=false`, for hosts that already run cAdvisor (such as a vantage6 host stack).
 - cAdvisor series are kept only for containers of this compose project.
 
-The remote-less setup means the only monitoring secret is the postgres-exporter password, a Docker Compose secret (see the [Docker guide](../guides/docker.md#secrets)): mounted under `/run/secrets/` in its own service only, never in a container environment.
+`pluginlake setup` generates the postgres-exporter password. The database init service uses it to provision the read-only monitoring role, and the exporter reads it as a mounted [Compose secret](../guides/docker.md#secrets).
 A central Prometheus that can reach the station may federate from `/federate`.
 
 ### No patient data, no free input in labels
@@ -83,7 +83,7 @@ A central Prometheus that can reach the station may federate from `/federate`.
 ## Consequences
 
 - Operators get station health locally (`http://127.0.0.1:9090`). A host address on a private network can be set with `[monitoring] publish`, and the endpoint has no authentication of its own, so it must not face the internet.
-- cAdvisor needs read access to host paths and `/dev/kmsg`, like in vantage6-ops; it can be switched off with `[monitoring] cadvisor = false`. Its access to the Docker socket makes it host-privileged, so it runs on a separate `monitoring` network that only Prometheus joins.
+- cAdvisor needs read access to host paths and `/dev/kmsg`. It reads Docker metadata via an allowlisted socket proxy rather than mounting the Docker socket. `[monitoring] cadvisor = false` switches off both containers.
 - The central side should add `agb`/`host` labels per station if it needs them; the station only sends `station`.
 - Dagster metrics are not collected yet; this can be added as another `scrape.d` job.
 - Dashboards and alerting are out of scope and belong in vantage6-ops.

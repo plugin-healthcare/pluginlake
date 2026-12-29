@@ -1,3 +1,5 @@
+# Released stations get PLUGINLAKE_IMAGE_* from the packaged images lock.
+# Checkout builds use the same services with docker-compose.build.yaml.
 x-zitadel-database: &zitadel-database
   ZITADEL_DATABASE_POSTGRES_HOST: postgres
   ZITADEL_DATABASE_POSTGRES_PORT: "5432"
@@ -29,9 +31,10 @@ x-logging: &default-logging
 services:
   postgres:
     <<: *hardening
+    restart: unless-stopped
     logging: *default-logging
     user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
-    image: dhi.io/postgres:17-alpine3.24
+    image: dhi.io/postgres:17-alpine3.24@sha256:078526a2556cf2651d500d1c02902f6696c40148b1dbaff716a8533d81622a35
     environment:
       POSTGRES_USER: postgres
       POSTGRES_DB: postgres
@@ -60,9 +63,7 @@ services:
     <<: *hardening
     logging: *default-logging
     user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
-    build:
-      context: ../../
-      dockerfile: deploy/docker/pluginlake.Dockerfile
+    image: ${PLUGINLAKE_IMAGE_API:?set by pluginlake up from the images lock}
     restart: "no"
     secrets:
       - postgres_password
@@ -91,11 +92,10 @@ services:
 
   dagster-webserver:
     <<: *hardening
+    restart: unless-stopped
     logging: *default-logging
     user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
-    build:
-      context: ../../
-      dockerfile: deploy/docker/dagster-webserver.Dockerfile
+    image: ${PLUGINLAKE_IMAGE_DAGSTER_WEBSERVER:?set by pluginlake up from the images lock}
     environment:
       <<: *dagster-db
       DAGSTER_HOME: /app/config/dagster
@@ -117,11 +117,10 @@ services:
 
   dagster-daemon:
     <<: *hardening
+    restart: unless-stopped
     logging: *default-logging
     user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
-    build:
-      context: ../../
-      dockerfile: deploy/docker/dagster-webserver.Dockerfile
+    image: ${PLUGINLAKE_IMAGE_DAGSTER_WEBSERVER:?set by pluginlake up from the images lock}
     environment:
       <<: *dagster-db
       DAGSTER_HOME: /app/config/dagster
@@ -137,11 +136,10 @@ services:
 
   dagster-code-server:
     <<: *hardening
+    restart: unless-stopped
     logging: *default-logging
     user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
-    build:
-      context: ../../
-      dockerfile: deploy/docker/pluginlake.Dockerfile
+    image: ${PLUGINLAKE_IMAGE_API:?set by pluginlake up from the images lock}
     environment:
       <<: *dagster-db
       DUCKLAKE_PG_USER: ducklake
@@ -179,11 +177,11 @@ services:
 
   pluginlake:
     <<: *hardening
+    restart: unless-stopped
     logging: *default-logging
     user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
-    build:
-      context: ../../
-      dockerfile: deploy/docker/pluginlake.Dockerfile
+    image: ${PLUGINLAKE_IMAGE_API:?set by pluginlake up from the images lock}
+    mem_limit: ${PLUGINLAKE_API_MEM_LIMIT:?set by pluginlake setup}
     environment:
       DUCKLAKE_PG_USER: ducklake
       PLUGINLAKE_SERVER_HOST: 0.0.0.0
@@ -215,11 +213,10 @@ services:
 
   dashboard-datastation:
     <<: *hardening
+    restart: unless-stopped
     logging: *default-logging
     user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
-    build:
-      context: ../../
-      dockerfile: deploy/docker/ui.Dockerfile
+    image: ${PLUGINLAKE_IMAGE_UI_DATASTATION:?set by pluginlake up from the images lock}
     environment:
       DASHBOARD_API_URL: http://pluginlake:8000
       DASHBOARD_DOMAIN: ${PLUGINLAKE_DOMAIN:?set by just setup}
@@ -256,7 +253,7 @@ services:
       - "${PROMETHEUS_PUBLISH:?set by just setup}:9090"
     networks: [app-net, monitoring]
     volumes:
-      - ../monitoring/prometheus:/etc/prometheus/pluginlake:ro
+      - ${PLUGINLAKE_STACK_DIR:?set by pluginlake up}/monitoring/prometheus:/etc/prometheus/pluginlake:ro
       - ${PLUGINLAKE_HOME:?run just setup}/prometheus:/prometheus
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
@@ -365,9 +362,10 @@ services:
   # ---------------------------------------------------------------------------
   marquez:
     <<: *hardening
+    restart: unless-stopped
     logging: *default-logging
     user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
-    image: marquezproject/marquez:0.51.1
+    image: marquezproject/marquez:0.51.1@sha256:0721c976cff17d8b14f7949d85d6dac9c7ea37cb9fe857caa19833730fcb1a50
     # Marquez reads the password only from the environment: the entrypoint exports it from the secret file.
     entrypoint:
       - bash
@@ -384,7 +382,7 @@ services:
       POSTGRES_DB: marquez
       POSTGRES_USER: marquez
     volumes:
-      - ../../config/marquez/marquez.yml:/opt/marquez/marquez.yml:ro
+      - ${PLUGINLAKE_STACK_DIR:?set by pluginlake up}/marquez/marquez.yml:/opt/marquez/marquez.yml:ro
     depends_on:
       pluginlake-db-init:
         condition: service_completed_successfully
@@ -398,9 +396,10 @@ services:
 
   marquez-web:
     <<: *hardening
+    restart: unless-stopped
     logging: *default-logging
     user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
-    image: marquezproject/marquez-web:0.51.1
+    image: marquezproject/marquez-web:0.51.1@sha256:7312112ca0e611b0a37b00d3da6a677485ae4a97622b23d3ae24d849a927868b
     environment:
       MARQUEZ_HOST: marquez
       MARQUEZ_PORT: "5000"
@@ -430,7 +429,7 @@ services:
       - "80:80"
       - "443:443"
     volumes:
-      - ./traefik/traefik.yaml:/etc/traefik/traefik.yaml:ro
+      - ${PLUGINLAKE_STACK_DIR:?set by pluginlake up}/traefik/traefik.yaml:/etc/traefik/traefik.yaml:ro
       # Single files: the file provider does not read subfolders.
       - ${PLUGINLAKE_HOME:?run just setup}/traefik/routes.yaml:/etc/traefik/dynamic/routes.yaml:ro
       - ${PLUGINLAKE_HOME:?run just setup}/tls/tls.yaml:/etc/traefik/dynamic/tls.yaml:ro
@@ -459,7 +458,7 @@ services:
     read_only: true
     command: ["httpd", "-f", "-p", "8080", "-h", "/www"]
     volumes:
-      - ./traefik/starting.html:/www/index.html:ro
+      - ${PLUGINLAKE_STACK_DIR:?set by pluginlake up}/traefik/starting.html:/www/index.html:ro
     networks: [edge-net]
     restart: unless-stopped
 
@@ -575,9 +574,7 @@ services:
     <<: *hardening
     logging: *default-logging
     user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
-    build:
-      context: ../../
-      dockerfile: deploy/docker/pluginlake.Dockerfile
+    image: ${PLUGINLAKE_IMAGE_API:?set by pluginlake up from the images lock}
     read_only: true
     command: ["python", "-m", "pluginlake.deploy.groups_hook"]
     volumes:
@@ -596,9 +593,7 @@ services:
     <<: *hardening
     logging: *default-logging
     user: "${PLUGINLAKE_UID:?run just setup}:${PLUGINLAKE_GID:?run just setup}"
-    build:
-      context: ../../
-      dockerfile: deploy/docker/pluginlake.Dockerfile
+    image: ${PLUGINLAKE_IMAGE_API:?set by pluginlake up from the images lock}
     restart: "no"
     environment:
       PLUGINLAKE_BOOTSTRAP_DOMAIN: ${PLUGINLAKE_DOMAIN:?set by just setup}

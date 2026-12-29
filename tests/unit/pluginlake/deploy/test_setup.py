@@ -40,6 +40,7 @@ def test_compose_env_holds_the_values_compose_needs():
         "PLUGINLAKE_GID='1001'",
         "PLUGINLAKE_HOME='/srv/lake'",
         "PLUGINLAKE_DOMAIN='lake.nl'",
+        "PLUGINLAKE_API_MEM_LIMIT='4g'",
         "OAUTH2_PROXY_SSL_CERT_FILE=''",
         "ZITADEL_ADMIN_USERNAME='admin'",
         "PLUGINLAKE_LINEAGE_NAMESPACE='ds-1'",

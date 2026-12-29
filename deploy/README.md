@@ -8,11 +8,13 @@ The reference deployments are examples of how one organisation runs pluginlake o
 
 These files define a pluginlake node and change together with the code.
 
-- [compose](compose/) contains the Docker Compose stacks: `docker-compose.yaml` for a node, `docker-compose.dev.yaml` for development and `docker-compose.smoke.yaml` for the smoke test.
+- The [packaged stack](../src/pluginlake/deploy/stack/) contains the single production `docker-compose.yaml`, the image lock and the bundled `traefik/`, `monitoring/` and `marquez/` configuration.
+- [compose](compose/) contains the checkout's `docker-compose.build.yaml` override, the separate `docker-compose.dev.yaml` and the smoke-test override `docker-compose.smoke.yaml`.
 - [docker](docker/) contains the Dockerfiles of the pluginlake images.
-- [monitoring](monitoring/) contains the Prometheus configuration that the node stack mounts.
 
-`just setup`, `just up` and `just down` use these files, as described in the [documentation](../docs/).
+With a released package, run `pluginlake setup` before `pluginlake up`: setup generates `.pluginlake/compose.env` and secrets, and `up` uses digest-locked images. Stop with `pluginlake down`.
+From a checkout `just up` runs `just setup` (including mkcert for a local domain) and adds the build override; `just down` uses the same stack. Use `pluginlake up --dev` for config-selected dev profiles.
+See [Deploying a station](../docs/guides/deploying-a-station.md) for production TLS and sign-in.
 
 ## Reference deployments
 

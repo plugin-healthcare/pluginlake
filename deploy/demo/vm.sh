@@ -28,8 +28,19 @@ export DEMO_REGISTRY="${DEMO_REGISTRY:-ghcr.io/plugin-healthcare}"
 export DEMO_TAG="${DEMO_TAG:-demo}"
 DEMO_PULL="${DEMO_PULL:-1}"
 compose() {
-    docker compose --env-file "$HOME_DIR/compose.env" \
-        -f deploy/compose/docker-compose.yaml -f deploy/demo/docker-compose.demo.yaml "$@"
+    local pg pg_copy
+    pg="$(grep -o -m1 'dhi.io/postgres:[^ "]*' src/pluginlake/deploy/stack/docker-compose.yaml)"
+    pg_copy="pluginlake-demo/postgres:${pg##*@sha256:}"
+    if [[ "$DEMO_PULL" == 0 ]] && docker image inspect "$pg_copy" >/dev/null 2>&1; then
+        pg="$pg_copy"
+    fi
+    DEMO_POSTGRES_IMAGE="$pg" \
+    PLUGINLAKE_STACK_DIR="$PWD/src/pluginlake/deploy/stack" \
+    PLUGINLAKE_IMAGE_API="$DEMO_REGISTRY/pluginlake-ehds-demo:$DEMO_TAG" \
+    PLUGINLAKE_IMAGE_DAGSTER_WEBSERVER="$DEMO_REGISTRY/pluginlake-dagster-webserver:$DEMO_TAG" \
+    PLUGINLAKE_IMAGE_UI_DATASTATION="$DEMO_REGISTRY/pluginlake-ui:$DEMO_TAG" \
+        docker compose --project-directory . --env-file "$HOME_DIR/compose.env" \
+        -f src/pluginlake/deploy/stack/docker-compose.yaml -f deploy/demo/docker-compose.demo.yaml "$@"
 }
 domain() { echo "${DEMO_DOMAIN:?set DEMO_DOMAIN to the tailnet domain, e.g. example.ts.net}"; }
 # A domain below .localhost uses the mkcert certificate of `just demo-local` instead of the VM-only CA.

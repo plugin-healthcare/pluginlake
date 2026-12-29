@@ -1,6 +1,7 @@
 # Private demo on a tailnet
 
-This runs the production stack with the ehds-demo project on the Scaleway VM from [deploy/infra/scaleway-demo](../infra/scaleway-demo/README.md).
+This overlays the [shared production stack](../../src/pluginlake/deploy/stack/docker-compose.yaml) with [docker-compose.demo.yaml](docker-compose.demo.yaml) on the Scaleway VM from [deploy/infra/scaleway-demo](../infra/scaleway-demo/README.md).
+Unlike a standard station, the demo uses a custom image with the ehds-demo project built in; it does not install projects into the released images at startup.
 Only devices in the tailnet can reach it, and nobody needs to install a certificate or own a domain.
 
 ## How it works
@@ -79,7 +80,8 @@ The local demo uses the same `.pluginlake` folder and Compose project as `just u
 
 `just demo-images` builds the images for `linux/amd64` and tags them `demo` and with the commit; `just demo-images push` also pushes them.
 Building needs a Docker login to `dhi.io`, and pushing needs a GitHub token with `write:packages`.
-New GHCR packages are private, so either make the four packages public in their package settings and run `just demo-vm up`, or copy the images with `just demo-images-copy` and run `DEMO_PULL=0 just demo-vm up`.
+These demo builds include the project-specific image in addition to the platform images; they are separate from the three official release images (`api`, `dagster-webserver`, `ui-datastation`).
+New GHCR packages are private, so either make the demo packages public in their package settings and run `just demo-vm up`, or copy the images with `just demo-images-copy` and run `DEMO_PULL=0 just demo-vm up`.
 Without the copy, the VM also needs `docker login dhi.io` for Postgres.
 The ehds-demo image is built from a local `pluginlake-ehds-demo` checkout next to this repository, or from `DEMO_EHDS_DIR`.
 When a dependency pin of that project cannot be fetched, put a wheel and an `overrides.txt` with `name @ file:///wheels/<wheel>` in `DEMO_WHEELS_DIR` to replace it.

@@ -65,7 +65,7 @@ class DuckLakeSettings(BaseSettings):
 
 ## Code Style
 
-Coding rules are defined in [`.github/copilot-instructions.md`](../../.github/copilot-instructions.md). These are automatically picked up by GitHub Copilot and serve as the single source of truth for coding conventions. Key rules:
+Coding rules are defined in [`AGENTS.md`](https://github.com/plugin-healthcare/pluginlake/blob/main/AGENTS.md). Key rules:
 
 - Target Python 3.13+. Do not use `from __future__ import annotations`.
 - Use native type hints (`str | None`, `list[int]`), not `typing` equivalents.
@@ -117,7 +117,7 @@ uv run pytest
 
 ## Branching and Releases
 
-For branch naming and the basic contribution flow, see [CONTRIBUTING.md](../../CONTRIBUTING.md).
+For branch naming and the basic contribution flow, see [CONTRIBUTING.md](https://github.com/plugin-healthcare/pluginlake/blob/main/CONTRIBUTING.md).
 
 ### Branch strategy
 
@@ -153,10 +153,21 @@ We follow [Semantic Versioning](https://semver.org/):
 
 ### Release process
 
-1. Make sure `CHANGELOG.md` has an `[Unreleased]` section describing all changes since the last release.
-2. Update the version in `pyproject.toml`, rename `[Unreleased]` to `[x.y.z] — YYYY-MM-DD` (the date you tag) and add a fresh empty `[Unreleased]` above it.
-3. Merge to `main` via PR (the version bump can be part of the feature PR that completes the milestone).
-4. Tag the merge commit with `git tag vx.y.z && git push --tags` and create a GitHub Release from the tag.
+1. Merge a PR to `main` setting `project.version` and moving the `[Unreleased]` changelog entries under `[<version>]` with the release date. Leave an empty `[Unreleased]` heading for the next release.
+2. Tag that commit and push the tag, for example `git tag v0.2.0-rc.1 && git push origin v0.2.0-rc.1`. The tag must match `project.version`. The workflow drafts a GitHub Release from the changelog.
+3. Check the notes and pre-release flag, then publish the draft. CI builds, scans and signs the three images, checks the installed wheel and its digest lock, and verifies every image signature before creating any version tag. Only then does it publish to PyPI and attach the distributions.
+
+For a transient failure, use **Re-run failed jobs**. For a code fix, release a new version: never move an existing tag.
+
+#### One-time setup
+
+| What | Where |
+|------|-------|
+| PyPI trusted publisher: owner `plugin-healthcare`, repository `pluginlake`, workflow `release.yaml`, environment `pypi` | pypi.org, project `pluginlake` (or a pending publisher before the first upload) |
+| Environment `pypi`, optionally with required reviewers and a tag rule `v*` | Repository settings, Environments |
+| `DHI_USERNAME` and `DHI_TOKEN` for `dhi.io` (read-only Docker access token) | Set both names in Actions secrets and in Dependabot secrets; same-repository Dependabot PRs use the latter |
+| Package visibility: make the three image packages public after the first release, or have nodes log in (see [security](../guides/security.md#registries)) | Organisation, Packages, package settings |
+| Branch protection on `main` and a tag ruleset for `v*` (only maintainers create or delete tags). Required: the release workflow runs from the tagged commit, so its "tag is on `main`" check only holds when others cannot create `v*` tags | Repository settings, Rules |
 
 ### Changelog conventions
 
@@ -175,15 +186,16 @@ We follow the [Linux Foundation policy on generative AI](https://www.linuxfounda
 
 ### Agent configuration
 
-Agent-agnostic instructions live in [`AGENTS.md`](../../AGENTS.md), and [`.github/copilot-instructions.md`](../../.github/copilot-instructions.md) references it.
+Agent-agnostic instructions live in [`AGENTS.md`](https://github.com/plugin-healthcare/pluginlake/blob/main/AGENTS.md), and [`.github/copilot-instructions.md`](https://github.com/plugin-healthcare/pluginlake/blob/main/.github/copilot-instructions.md) references it.
 Keep `AGENTS.md` short and state hard rules and project facts an agent cannot infer from the code.
 Link to detailed instruction files instead of repeating docs, and leave out anything that is in `pyproject.toml`, the linter config or the code.
 
 ## Development stack
 
-`just up` is the production stack that every node runs, also on a laptop with a `.localhost` domain, and it is the right choice for trying out a project or an asset.
-The development stack is for changing the platform itself:
+`just up` builds the production stack from a checkout, including on a laptop with a `.localhost` domain.
+Use the development stack for changing the platform or installing project packages at startup:
 
+- `uv run pluginlake up --dev` installs the projects listed in `pluginlake.toml` and enables the configured dev profiles. `uv run pluginlake down --dev` stops them.
 - `just dev-up` starts the dev compose with source mounts, so the API reloads with `uvicorn --reload` and Dagster runs `dagster dev`.
 - `just dev-up-headless` does the same without the dashboards, and `just dev-down` stops it.
 - `just dev-local` runs the Titanic example without Docker, see the [Titanic tutorial](titanic-tutorial.md).
@@ -199,9 +211,6 @@ Run `pre-commit install` once to run the hooks from `.pre-commit-config.yaml` (w
 
 ### GitHub Actions
 
-Workflows are in `.github/workflows`:
-
-- **`ci.yaml`** runs on every pull request to `main`: Ruff check, ty check and pytest with coverage.
-- **`security.yaml`** runs daily at 06:00 UTC and on demand, and checks for vulnerabilities with `uv-secure`.
-- **`docker-build.yaml.disabled`** is a scaffold for pushing the production images to Azure Container Registry. It needs auth configured before it is enabled.
-- **Dependabot** checks daily for updates to Python dependencies, GitHub Actions and Docker base images, with PRs against `main`.
+- **Lint, test and package** runs Ruff, ty, pytest and an installed-wheel smoke check on all PRs to `main` and pushes to `main`. Use this check name in branch protection.
+- **Images** builds and scans same-repository PRs, including Dependabot. Fork PRs still run Python CI but skip image checks: do not pass registry credentials to fork code. On `main` and daily, fixable HIGH and CRITICAL findings go to the Security tab.
+- **Security** audits the locked Python dependencies daily. Dependabot proposes updates to dependencies, action SHAs and image digests.

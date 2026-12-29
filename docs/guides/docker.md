@@ -5,14 +5,14 @@ To start a node, follow [Getting started](getting-started.md).
 
 ## Container architecture
 
-The production compose (`deploy/compose/docker-compose.yaml`) has one container per concern.
+There is one production Compose file, `src/pluginlake/deploy/stack/docker-compose.yaml`. It ships in the package with `traefik/`, `monitoring/`, `marquez/` and the release image lock `images.json` alongside it.
 
 | Group | Containers | Image |
 |-------|-----------|-------|
-| Platform | `pluginlake` (API), `dagster-webserver`, `dagster-daemon`, `dagster-code-server`, `dashboard-datastation` (the console) | Built from `deploy/docker/` (`pluginlake.Dockerfile`, `dagster-webserver.Dockerfile`, `ui.Dockerfile`) |
-| Data | `postgres` (Dagster metadata and DuckLake catalog), `pluginlake-db-init` (roles and databases) | `dhi.io/postgres:17-alpine3.24`, built init image |
+| Platform | `pluginlake` (API) and `dagster-code-server`; `dagster-webserver` and `dagster-daemon`; `dashboard-datastation` (console) | `api`, `dagster-webserver` and `ui-datastation`, respectively |
+| Data | `postgres` (Dagster metadata, DuckLake catalog, Marquez and Zitadel), `pluginlake-db-init` (roles and databases) | `dhi.io/postgres` and the `api` image |
 | Lineage | `marquez`, `marquez-web` | `marquezproject/marquez` and `marquez-web` 0.51.1 |
-| Monitoring | `prometheus`, `postgres-exporter`, `cadvisor` (Compose only, can be switched off) | Upstream images pinned by digest, see the [monitoring guide](monitoring.md) |
+| Monitoring | `prometheus`, `postgres-exporter`, `cadvisor` and `docker-socket-proxy` (the latter two can be switched off together) | Upstream images pinned by digest, see the [monitoring guide](monitoring.md) |
 | Edge | `traefik`, `oauth2-proxy`, `zitadel-init`, `zitadel-api`, `zitadel-login`, `zitadel-groups-hook`, `pluginlake-init`, `starting-page` | See [Edge](#edge) |
 
 Prometheus and Marquez are core components and always start with the production compose.
@@ -21,33 +21,37 @@ Prometheus and Marquez are core components and always start with the production 
 The development compose (`docker-compose.dev.yaml`) is smaller.
 `dagster.dev.Dockerfile` replaces the Dagster webserver, daemon and code server with 1 container running `dagster dev`, the API runs with `uvicorn --reload`, and source code is mounted into the containers.
 Monitoring and lineage are compose profiles (`monitoring`, `lineage`), and there is no edge.
-The dashboard is built by `ui.Dockerfile`.
+The dev dashboard is built by `ui.dev.Dockerfile`.
 
 ## Running options
 
-| Recipe | Compose file | What it does |
+| Command | Compose file | What it does |
 |--------|-------------|--------------|
-| `just up` | `docker-compose.yaml` | Runs `pluginlake setup`, then builds and starts the production stack |
-| `just down` | `docker-compose.yaml` | Stops the production stack, the data stays in `PLUGINLAKE_HOME` |
+| `pluginlake setup` | none | Prepares the station data folder, secrets, routes and `.pluginlake/compose.env`; run before packaged `up` |
+| `pluginlake up` / `down` | Packaged `docker-compose.yaml` | Starts or stops the full production stack with released images, using the directory of `--config` as project directory |
+| `just up` / `down` | Same file plus `deploy/compose/docker-compose.build.yaml` | Runs production from a checkout with locally built images; `up` runs `just setup` first |
 | `just setup` | none | Prepares the data folder, secrets, `compose.env` and the local certificate without starting anything |
-| `just dev-up` | `docker-compose.dev.yaml` | Platform development stack with the dashboards |
-| `just dev-up-headless` | `docker-compose.dev.yaml` | The same without the dashboards |
+| `pluginlake up --dev` / `down --dev` | `deploy/compose/docker-compose.dev.yaml` | Builds from a checkout, installs projects and starts the configured profiles; stops all dev profiles on shutdown |
+| `just dev-up` | `docker-compose.dev.yaml` | Platform development stack with the dashboard |
+| `just dev-up-headless` | `docker-compose.dev.yaml` | The same without the dashboard |
 | `just dev-down` | `docker-compose.dev.yaml` | Stops the development stack, all profiles |
 | `just dev-local` | none | Titanic example without Docker, see the [Titanic tutorial](../development/titanic-tutorial.md) |
 | `just smoke-test-full` | dev and smoke override | Starts an isolated stack, runs the smoke test and removes it with its volumes |
 
-Production images are self-contained, with no source mounts.
-The build context is always the project root, for example `docker build -f deploy/docker/pluginlake.Dockerfile -t pluginlake .`.
+Production images are self-contained, with no source mounts or `build:` sections in the packaged Compose file.
+The release workflow publishes `api`, `dagster-webserver` and `ui-datastation` to `ghcr.io/plugin-healthcare/pluginlake/`; the CLI supplies their digest-pinned references from the installed package's lock.
+`just images` builds the three images locally. The checkout's build override uses the repository root as the build context for the three Dockerfiles in `deploy/docker/`: `api.Dockerfile`, `dagster-webserver.Dockerfile` and `ui.Dockerfile`.
+See [Deploying a station](deploying-a-station.md) for startup and [Security](security.md) for image verification and the production hardening limits.
 
 ## Where settings live
 
 | What | Production | Development |
 |------|-----------|-------------|
-| Node settings (domain, first admin, projects, monitoring) | `pluginlake.toml` | Compose environment in the dev compose file |
+| Node settings | `[node]`, `[station]` and `[monitoring]` in `pluginlake.toml` | `pluginlake up --dev` reads projects and profile switches from `pluginlake.toml` |
 | uid, gid, data folder and domain for compose | `${PLUGINLAKE_HOME}/compose.env`, written by `pluginlake setup` | Not needed |
 | Secrets | One file per secret in `${PLUGINLAKE_HOME}/secrets/` | `deploy/compose/.env`, mounted as the same secret names |
-| Extra non-secret settings for a project | `[[projects]]` in `pluginlake.toml` | `deploy/compose/.env.containers` or `PLUGINLAKE_ENV_FILE` |
-| Data | Bind mounts below `PLUGINLAKE_HOME` | Docker volumes |
+| Project packages | Not installed at startup | `[[projects]]`; extra non-secret settings in `deploy/compose/.env.containers` or `PLUGINLAKE_ENV_FILE` |
+| Data | Bind mounts below `PLUGINLAKE_HOME` | Named volumes for PostgreSQL, Prometheus and the Marquez database |
 
 ## Projects and database provisioning
 
@@ -89,14 +93,15 @@ Not all images in the [catalog](https://hub.docker.com/hardened-images/catalog) 
 
 Production Dockerfiles build in 2 stages.
 The first stage uses the `-dev` Python image to run `uv sync --frozen --no-dev` and compile dependencies.
-The second stage is the minimal runtime image, which only receives `/app/.venv` and `src/` from the first, so it has no compilers, pip or uv.
+The second stage is a minimal runtime image without compilers or package installation at startup.
+The API image includes precompiled Python bytecode and the `ducklake` and `postgres` DuckDB extensions so it can run without downloading them to a read-only filesystem.
 That makes images smaller, leaves fewer vulnerabilities (build tools are the most common source of CVEs) and speeds up deploys.
 
 Dev Dockerfiles use a single stage, because they need the full toolchain for hot reload, debugging and `dagster dev`.
 
 ## Edge
 
-The production compose publishes only the ports 80 and 443 of Traefik.
+Only Traefik publishes public ports (80 and 443) by default. Prometheus also listens on host loopback for local scrapers; see [Monitoring](monitoring.md) before changing that binding.
 Traefik terminates TLS and sends every application host through oauth2-proxy forward auth, with Zitadel as identity provider.
 
 ```mermaid
@@ -129,7 +134,15 @@ Install mkcert first; setup runs `mkcert -install` once so browsers trust it, an
 Firefox and Chrome need `certutil` for that (`libnss3-tools` on Debian and Ubuntu), so install it before the first `just setup`, or run `mkcert -install` again afterwards.
 
 Traefik reads its certificate from `tls/tls.yaml` in the data folder.
-For a real domain, put your own `tls.yaml` with `certFile` and `keyFile` entries (paths below `/tls`) and the certificate files there; setup does not overwrite it.
+For a real domain the operator supplies DNS, a certificate covering the domain and the application subdomains, and its private key.
+For example, put the certificate chain and key in `.pluginlake/tls/` and provide the following `.pluginlake/tls/tls.yaml`. The paths refer to the mount **inside Traefik**. Setup preserves this configuration for a real domain.
+
+```yaml
+tls:
+  certificates:
+    - certFile: /tls/fullchain.pem
+      keyFile: /tls/privkey.pem
+```
 
 On first start `pluginlake-init` waits for Zitadel, creates the project and the OIDC application with the Management API and writes the oauth2-proxy configuration to the `bootstrap` folder, so there are no manual steps.
 The first admin is `ZITADEL_ADMIN_USERNAME` with the generated password in `secrets/zitadel_admin_password`.
@@ -171,13 +184,13 @@ Nuts and DPoP endpoints are not routed yet; they will bypass forward auth when t
 
 Configuration is passed as environment variables.
 Passwords are Docker Compose secrets, mounted as files under `/run/secrets/`, so they are not in `docker inspect` or any env file.
-Only Dagster has its storage password in the environment, because `dagster.yaml` can only read it from `DAGSTER_PG_PASSWORD`.
+Where an application requires a process environment variable, its launcher reads the mounted file at startup (see below); Compose does not interpolate the secret value into the container configuration.
 
 ### Secrets
 
 The dev compose fills its secrets from the compose-only `deploy/compose/.env`.
 The production compose uses one file per secret in `${PLUGINLAKE_HOME}/secrets`, generated by `pluginlake setup`.
-Compose bind-mounts these files with their host owner and mode, and every container runs as the host user that owns them (mode `0400`), so nobody else can read them.
+Compose bind-mounts these files with their host owner and mode. The services consuming them run as the station operator's UID/GID and read mode `0400` files in a `0700` directory.
 
 How each service reads its secret:
 
@@ -186,13 +199,13 @@ How each service reads its secret:
 | pluginlake API, code server, Dagster (DuckLake) | `ducklake_pg_password` | pydantic `secrets_dir` |
 | Dagster | `dagster_pg_password` | `pluginlake.deploy.dagster_env` exports it as `DAGSTER_PG_PASSWORD` for the Dagster process |
 | postgres, postgres-exporter | `postgres_password`, `postgres_exporter_password` | `*_FILE` variables of the image |
-| Zitadel | `zitadel_masterkey`, `zitadel_config.yaml`, `zitadel_admin_password`, `zitadel_steps.yaml` | `--masterkeyFile`, `--config`, `--steps` |
+| Zitadel | `zitadel_masterkey`, `zitadel_config.yaml`, `zitadel_steps.yaml` | `--masterkeyFile`, `--config`, `--steps`; setup renders the initial admin password into the steps file |
 | Zitadel login UI, Marquez | `zitadel_cookie_secret`, `marquez_db_password` | The entrypoint exports it from the file |
 
-`pluginlake secrets list --home <data folder>` shows the name, origin and presence of every secret without values, and exits with 1 when a secret is missing.
-`pluginlake secrets get <name> --home <data folder>` prints one value and logs the access without the value.
+`pluginlake secrets --home <data folder> list` shows the name, origin and presence of every secret without values, and exits with 1 when a secret is missing.
+`pluginlake secrets --home <data folder> get <name>` prints one value and logs the access without the value.
 `pluginlake setup` generates every secret that does not exist yet.
-A secret manager can supply a value instead by writing the same file before the first `just up`, and then owns its rotation.
+A secret manager can supply a value instead by writing the same file before the first setup, and then owns its rotation.
 
 The Zitadel master key encrypts the Zitadel database and is never rotated, so keep `secrets/zitadel_masterkey` in the backup of the data folder.
 
@@ -201,29 +214,29 @@ Extra non-secret settings (e.g. for a project) can go in `deploy/compose/.env.co
 
 ### Production: `pluginlake.toml` and the data folder
 
-The production compose has no defaults and no env files.
+Production reads the generated `compose.env` for Compose interpolation, not as an environment file for application containers.
 Node settings (domain, first admin name) are in the `[node]` section of `pluginlake.toml`, and fixed names such as the database roles are constants in the compose file.
 
 | What | Where | Created by |
 |------|-------|------------|
 | Node settings | `[node]` in `pluginlake.toml` | You |
-| uid, gid, data folder and domain for compose | `${PLUGINLAKE_HOME}/compose.env` | `pluginlake setup`, run by `just up` |
+| uid, gid, data folder and domain for compose | `${PLUGINLAKE_HOME}/compose.env` | `pluginlake setup` (or `just setup` from a checkout) |
 | Secrets | `${PLUGINLAKE_HOME}/secrets/` (one file per secret, mode `0400`) | `pluginlake setup`. The secrets, their kind and the services that mount them are listed in `src/pluginlake/deploy/secrets.toml` |
 | Database roles and databases | Postgres | `pluginlake-db-init` (`python -m pluginlake.deploy.init_databases`) |
 
 Compose reads the host user, the data folder and the domain before any container runs.
 `just up` therefore first runs `pluginlake setup` in a container as the host user, without network and with a read-only root file system.
 It creates the folders and the secrets that do not exist yet and writes `compose.env`, and it can also run on the host (`uv run pluginlake setup --home .pluginlake`).
-Existing secrets are never overwritten, so `just up` is safe to run again.
+Existing passwords and keys are retained; setup re-renders derived configuration files when their inputs change.
 Do not rotate secrets by deleting files: removing a database password file without changing it in Postgres locks the service out.
 
 `pluginlake-db-init` is the only service besides Postgres that uses the Postgres superuser.
-It creates a role and a database per service (`dagster`, `ducklake`, `zitadel`) and a read-only `pg_monitor` role for postgres-exporter, each with its own generated password.
+It creates a role and a database per service (`dagster`, `ducklake`, `marquez`, `zitadel`) and a read-only monitoring role with `pg_monitor` for postgres-exporter, each with its own generated password.
 
 ### Data folder and host user
 
-All containers run as the host user and keep their data in bind mounts below `PLUGINLAKE_HOME` (default `.pluginlake`; set the environment variable before `just up` to use another folder).
-There are no named volumes, so `docker compose down -v` and `docker volume prune` do not remove data.
+Stateful application containers run as the host user and keep their data in bind mounts below `PLUGINLAKE_HOME` (default `.pluginlake`; set the environment variable before `just up` to use another folder).
+The new production layout has no named volumes. When [migrating an existing station](deploying-a-station.md#bring-up-a-released-station), **do not run `down -v`**: old named volumes are not imported and must be kept until a verified restore.
 Back the folder up as a whole.
 
 ```text
@@ -232,14 +245,15 @@ Back the folder up as a whole.
 ├── secrets/       # mode 0700
 ├── bootstrap/     # one folder per consumer (admin, login, hook, proxy) with tokens and oauth2-proxy config, mode 0700
 ├── ca/            # root certificate of a local node, trusted by oauth2-proxy
+├── tls/           # Traefik TLS configuration, certificate and private key
+├── traefik/       # routes generated by setup from [node] domain
 ├── postgres/      # database cluster
 ├── prometheus/    # metrics
 ├── data/          # DuckLake storage and Dagster state
 └── passwd         # passwd entry for the host user, mounted into the Postgres containers
 ```
 
-Run this on Linux.
-Docker Desktop on macOS maps the ownership of bind mounts, which makes Postgres refuse its data folder.
+Use a Linux host, or a Linux VM that preserves bind-mount ownership. Docker Desktop on macOS can map ownership in a way that makes PostgreSQL refuse its data folder.
 
 ### Dagster instance config and logs
 
@@ -248,6 +262,7 @@ They differ only in compute logs: production uses `NoOpComputeLogManager`, becau
 In production, `context.log` messages go to Postgres and the Dagster UI, and stdout/stderr of steps only to the `dagster-code-server` container log, so do not print data there.
 
 The production compose rotates every container log (5 files of 10 MB each); change the limits in the `x-logging` anchor if a station needs another retention.
+The production API also has a `4g` memory cap by default (`PLUGINLAKE_API_MEM_LIMIT`), above DuckDB's per-connection query limit; see [Resource limits](security.md#resource-limits).
 
 ### Development: `deploy/compose/.env`
 

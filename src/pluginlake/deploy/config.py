@@ -33,10 +33,28 @@ from enum import StrEnum
 from pathlib import Path
 from string import Formatter
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Where local project checkouts are mounted inside the standardized images.
 CONTAINER_PROJECTS_DIR = "/opt/projects"
+
+
+class ComposeIdentity(BaseSettings):
+    """User of every production secret consumer. Process variables override setup's ``compose.env``."""
+
+    model_config = SettingsConfigDict(case_sensitive=True, extra="ignore")
+
+    uid: int = Field(validation_alias="PLUGINLAKE_UID", ge=0, le=0xFFFFFFFE)
+    gid: int = Field(validation_alias="PLUGINLAKE_GID", ge=0, le=0xFFFFFFFE)
+
+    @field_validator("uid", "gid", mode="before")
+    @classmethod
+    def _decimal_id(cls, value: object) -> object:
+        if isinstance(value, str) and not (value.isascii() and value.isdecimal()):
+            msg = "Expected a numeric host ID."
+            raise ValueError(msg)
+        return value
 
 
 class ProjectSpec(BaseModel):

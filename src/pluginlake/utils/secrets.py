@@ -66,6 +66,9 @@ def write_secret(path: Path, content: str, mode: int = 0o400) -> bool:
 
     Returns:
         True if the file was created, False if it already existed.
+
+    Raises:
+        OSError: If the filesystem cannot write or install the secret file.
     """
     if path.exists():
         return False

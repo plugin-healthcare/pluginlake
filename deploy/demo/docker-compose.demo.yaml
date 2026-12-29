@@ -2,21 +2,11 @@
 # Images come from the registry, Traefik listens only on the VM's loopback interface,
 # and Tailscale Services forward HTTPS for each subdomain to it (see deploy/demo/README.md).
 
-x-demo-image: &demo-image
-  image: ${DEMO_REGISTRY:-ghcr.io/plugin-healthcare}/pluginlake-ehds-demo:${DEMO_TAG:-demo}
-  build: !reset null
-  pull_policy: always
-
 services:
-  pluginlake-db-init: *demo-image
-  pluginlake:
-    <<: *demo-image
-    restart: unless-stopped
-  zitadel-groups-hook: *demo-image
-  pluginlake-init: *demo-image
+  postgres:
+    image: ${DEMO_POSTGRES_IMAGE:?set by vm.sh from the production pin}
+
   dagster-code-server:
-    <<: *demo-image
-    restart: unless-stopped
     healthcheck:
       # The health check CLI alone takes several seconds on a small VM.
       timeout: 30s
@@ -26,25 +16,8 @@ services:
       # Synthea test data ships without OMOP vocabularies.
       OMOP_VALIDATE_CONCEPTS: "false"
       OMOP_VOCABULARY_AUTO_LOAD: "false"
-  dagster-webserver: &webserver
-    image: ${DEMO_REGISTRY:-ghcr.io/plugin-healthcare}/pluginlake-dagster-webserver:${DEMO_TAG:-demo}
-    build: !reset null
-    pull_policy: always
-    restart: unless-stopped
-  dagster-daemon: *webserver
-  dashboard-datastation:
-    image: ${DEMO_REGISTRY:-ghcr.io/plugin-healthcare}/pluginlake-ui:${DEMO_TAG:-demo}
-    build: !reset null
-    pull_policy: always
-    restart: unless-stopped
-
-  # Bring the whole stack back when the VM starts.
-  postgres: {restart: unless-stopped}
-  marquez: {restart: unless-stopped}
-  marquez-web: {restart: unless-stopped}
-
   traefik:
-    ports: !override
+    ports:
       - "127.0.0.1:443:443"
 
   oauth2-proxy:
@@ -54,7 +27,7 @@ services:
 
   # Loads the Synthea test data once; the ehds-demo sensors then ingest it.
   demo-data:
-    <<: *demo-image
+    image: ${PLUGINLAKE_IMAGE_API:?set by vm.sh to the EHDS demo image}
     profiles: [data]
     read_only: true
     security_opt: [no-new-privileges:true]

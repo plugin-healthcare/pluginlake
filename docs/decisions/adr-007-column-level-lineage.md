@@ -306,14 +306,12 @@ Conclusion:
 
 ### Configuration
 
-- Marquez is optional and runs as the `lineage` compose profile in `deploy/compose/docker-compose.dev.yaml`, with three services: `marquez-db`, `marquez` (API) and `marquez-web` (UI).
-- It is switched on with `lineage = true` under `[station]` in `pluginlake.toml`; `pluginlake up` then activates the profile. `pluginlake down` always stops all profiles.
-- Images are pinned by version: `marquezproject/marquez:0.51.1` and `marquezproject/marquez-web:0.51.1`.
-- Marquez uses its own PostgreSQL container (`marquez-db`) and database, separate from the Dagster and DuckLake database. Credentials are set with `MARQUEZ_DB`, `MARQUEZ_DB_USER` and `MARQUEZ_DB_PASSWORD` in `deploy/compose/.env`.
-- Data lives in the named volume `marquez-db-data`, so it survives `pluginlake down` and restarts. Only `pluginlake down -v` removes it.
-- The API config is `config/marquez/marquez.yml`: credentials come from the environment, OpenSearch-based search is explicitly disabled (it is not part of the stack), and the `PII` and `SENSITIVE` tags are predefined.
+- Production starts Marquez with the full station. `pluginlake-db-init` creates its database and role on the shared PostgreSQL instance; the password comes from `pluginlake setup` and the database persists in the station's bind-mounted data folder.
+- In development, `[station] lineage = true` and `pluginlake up --dev` start the `lineage` profile (`marquez-db`, `marquez` and `marquez-web`). `pluginlake down --dev` stops all profiles, and `-v` also removes the dev `marquez-db-data` volume.
+- The `marquezproject/marquez` and `marquezproject/marquez-web` 0.51.1 images are pinned by digest.
+- The API config is `src/pluginlake/deploy/stack/marquez/marquez.yml`: OpenSearch-based search is disabled (it is not part of the stack), and the `PII` and `SENSITIVE` tags are predefined.
 - The OpenLineage endpoint inside the compose network is `http://marquez:5000/api/v1/lineage`. The API is not published on the host.
-- Marquez has no authentication. The web UI is therefore published on the host loopback interface only (`127.0.0.1:3001`, override with `MARQUEZ_WEB_PORT`), so only administrators with access to the host (for example through an SSH tunnel) can reach it.
+- Marquez has no authentication of its own. Production serves the UI at `https://lineage.<domain>` through Traefik with the `marquez` application role. The dev UI listens on `127.0.0.1:3001` (`MARQUEZ_WEB_PORT`), reachable remotely with an SSH tunnel.
 
 ### Dagster lifecycle lineage: a core bridge instead of `openlineage-dagster`
 
@@ -325,12 +323,12 @@ Conclusion:
 - No data values: other metadata (previews, sample rows, run config) is never copied, so events contain job and dataset metadata only, no patient data.
 - Naming: jobs use the node namespace (`OPENLINEAGE_NAMESPACE`, from `lineage_namespace` in `pluginlake.toml`) and the asset key (`omop/person`). Datasets use namespace `ducklake` and the DuckLake table reference (`ducklake.omop.person`), produced by the same `asset_key_to_table_ref` helper that `DuckLakeIOManager` uses to name tables, so dataset names in Marquez match the catalog (`/api/v1/catalog/tables`).
 - Emission is best-effort and happens after the run has finished, so it never fails a run. When Marquez is unreachable the sensor logs one warning and skips the remaining events of that run (they are not replayed); a rejected event is logged as a warning and skipped. Each event gets at most one retry (`PLUGINLAKE_LINEAGE_RETRIES`).
-- Configuration lives in `pluginlake.core.lineage.config`: `OPENLINEAGE_URL` (off while unset), `OPENLINEAGE_NAMESPACE`, and `PLUGINLAKE_LINEAGE_*` for the rest. With `lineage = true`, `pluginlake up` sets `OPENLINEAGE_URL=http://marquez:5000` and `OPENLINEAGE_NAMESPACE` on the Dagster service.
+- Configuration lives in `pluginlake.core.lineage.config`: `OPENLINEAGE_URL` (off while unset), `OPENLINEAGE_NAMESPACE`, and `PLUGINLAKE_LINEAGE_*` for the rest. Production supplies the endpoint `http://marquez:5000` and namespace to the code server; `pluginlake up --dev` supplies them to the dev Dagster service when lineage is enabled.
 
-Where pluginlake deliberately differs from srdp:
+Comparison with srdp:
 
 | Topic | srdp | pluginlake | Reason |
 |---|---|---|---|
-| Marquez database | Separate database and role on the shared PostgreSQL, created by a setup job | Separate `marquez-db` container in the `lineage` profile | Keeps the optional service fully self-contained; no change to the core database when lineage is off |
-| UI access | Behind Traefik with Zitadel SSO (oauth2-proxy) | Host loopback only | The station has no SSO proxy yet; access control follows Nuts/DSP (ADR-006, ADR-008) |
+| Marquez database | Separate database and role on the shared PostgreSQL | Same in production; separate container in dev | Keeps the optional dev profile self-contained |
+| UI access | Behind Traefik with Zitadel SSO (oauth2-proxy) | Same in production; host loopback in dev | The dev stack does not include an identity provider |
 | Sensor registration | Each project registers the sensor in its own `definitions.py` | Core adds it once to the merged code location | Projects plug in through the manifest (ADR-009) and should get lineage for free |

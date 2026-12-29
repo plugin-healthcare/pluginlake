@@ -16,6 +16,7 @@ from pluginlake.deploy.bootstrap import (
 )
 from pluginlake.deploy.config import NodeSettings, StationConfig, load_init_config
 from pluginlake.deploy.config_bootstrap import BootstrapSettings
+from pluginlake.deploy.images import IMAGE_NAMES, PROD_COMPOSE_FILE, STACK_DIR, image_env_var
 from pluginlake.deploy.routes import APPLICATIONS, COOKIE_APPLICATIONS, render_routes
 from pluginlake.deploy.setup import compose_env
 
@@ -32,11 +33,11 @@ def _routes(domain: str = "lake.test") -> dict:
 
 
 def _services() -> dict:
-    return _load(COMPOSE_DIR / "docker-compose.yaml")["services"]
+    return _load(PROD_COMPOSE_FILE)["services"]
 
 
 def test_every_compose_secret_is_generated():
-    compose = _load(COMPOSE_DIR / "docker-compose.yaml")["secrets"]
+    compose = _load(PROD_COMPOSE_FILE)["secrets"]
     assert set(compose) <= {spec.name for spec in load_init_config().secrets}
 
 
@@ -76,9 +77,11 @@ def test_only_traefik_publishes_ports():
     assert published == {"traefik", "prometheus"}  # prometheus is bound to a host address, loopback by default
 
 
-@pytest.mark.parametrize("compose_file", ["docker-compose.yaml", "docker-compose.dev.yaml"])
-def test_only_the_socket_proxy_reaches_the_docker_socket(compose_file: str):
-    services = _load(COMPOSE_DIR / compose_file)["services"]
+@pytest.mark.parametrize(
+    "compose_file", [PROD_COMPOSE_FILE, COMPOSE_DIR / "docker-compose.dev.yaml"], ids=lambda p: p.name
+)
+def test_only_the_socket_proxy_reaches_the_docker_socket(compose_file: Path):
+    services = _load(compose_file)["services"]
     with_socket = {
         name
         for name, service in services.items()
@@ -92,8 +95,8 @@ def test_only_the_socket_proxy_reaches_the_docker_socket(compose_file: str):
     assert not any(arg.startswith(("-allowPOST", "-allowPUT", "-allowDELETE")) for arg in proxy["command"])
 
 
-def test_every_required_compose_variable_is_written_by_setup():
-    text = (COMPOSE_DIR / "docker-compose.yaml").read_text(encoding="utf-8")
+def test_every_required_compose_variable_is_supplied():
+    text = PROD_COMPOSE_FILE.read_text(encoding="utf-8")
     required = set(re.findall(r"\$\{([A-Z_0-9]+):?\?", text))
     written = {
         line.split("=")[0]
@@ -101,11 +104,12 @@ def test_every_required_compose_variable_is_written_by_setup():
             NodeSettings(domain="x.nl"), StationConfig(), owner=(1, 1), host_home=Path("/h"), secrets_revision="r1"
         ).splitlines()
     }
-    assert required <= written
+    launcher_vars = {"PLUGINLAKE_STACK_DIR", *(image_env_var(name) for name in IMAGE_NAMES)}
+    assert required <= written | launcher_vars
 
 
 def test_compose_has_no_defaults_and_no_named_volumes():
-    text = (COMPOSE_DIR / "docker-compose.yaml").read_text(encoding="utf-8")
+    text = PROD_COMPOSE_FILE.read_text(encoding="utf-8")
     assert not re.search(r"\$\{[A-Z_0-9]+:-", text)
     assert "\nvolumes:" not in text
 
@@ -138,12 +142,12 @@ def _as_list(value: object) -> list:
 
 
 def test_no_secret_is_read_from_the_environment():
-    secrets = _load(COMPOSE_DIR / "docker-compose.yaml")["secrets"]
+    secrets = _load(PROD_COMPOSE_FILE)["secrets"]
     assert all("file" in secret for secret in secrets.values())
 
 
 def test_database_network_is_internal():
-    assert _load(COMPOSE_DIR / "docker-compose.yaml")["networks"]["db-net"]["internal"] is True
+    assert _load(PROD_COMPOSE_FILE)["networks"]["db-net"]["internal"] is True
 
 
 def test_edge_images_are_pinned_by_digest():
@@ -211,7 +215,7 @@ def test_bare_domain_redirects_to_the_console():
 
 
 def test_traefik_drops_headers_that_alias_the_identity_headers():
-    static = _load(COMPOSE_DIR / "traefik" / "traefik.yaml")
+    static = _load(STACK_DIR / "traefik" / "traefik.yaml")
     assert static["global"]["aliasHeadersStrategy"] == "delete"
 
 
